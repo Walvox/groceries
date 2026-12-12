@@ -145,3 +145,8 @@ nav button.active { color: #fff; background: var(--green); font-weight: 700; }
 .badge-need { border: 1px solid var(--field-border); color: var(--text); }
 .badge-list { background: var(--green-soft); color: var(--text); }
 @media (prefers-color-scheme: dark) { .badge-have { color: #0d1f14; } }
+
+.thumbs { display: flex; flex-wrap: wrap; gap: 10px; margin: 8px 0; }
+.thumb { position: relative; width: 96px; height: 96px; border-radius: 10px; overflow: hidden; border: 1px solid var(--field-border); }
+.thumb img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.thumb-x { position: absolute; top: 4px; right: 4px; width: 32px; height: 32px; border-radius: 50%; background: rgba(0,0,0,.75); color: #fff; font-size: 16px; }

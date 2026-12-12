@@ -440,26 +440,63 @@ function renderRecipes() {
 $("new-recipe-btn").onclick = () => editRecipe(null);
 
 // ---------- Recipe from a photo (Gemini, via Firebase AI Logic) ----------
-$("photo-recipe-btn").onclick = () => $("photo-input").click();
-$("photo-input").onchange = async (e) => {
-  const file = e.target.files?.[0];
+// Photos are collected first (one at a time or several at once, e.g. one for
+// ingredients and one for steps), then read together as one recipe.
+let pendingPhotos = [];
+$("photo-recipe-btn").onclick = () => { pendingPhotos = []; $("photo-input").click(); };
+$("photo-input").onchange = (e) => {
+  const files = [...(e.target.files || [])];
   e.target.value = "";
-  if (!file) return;
+  if (!files.length && !pendingPhotos.length) return;
+  pendingPhotos.push(...files);
+  showPhotoTray();
+};
+
+function showPhotoTray() {
+  const tray = el("div", "thumbs");
+  pendingPhotos.forEach((f, i) => {
+    const wrap = el("div", "thumb");
+    const img = el("img");
+    img.src = URL.createObjectURL(f);
+    img.alt = `Photo ${i + 1}`;
+    const rm = el("button", "thumb-x", "✕");
+    rm.setAttribute("aria-label", `Remove photo ${i + 1}`);
+    rm.onclick = () => { pendingPhotos.splice(i, 1); pendingPhotos.length ? showPhotoTray() : closeSheet(); };
+    wrap.append(img, rm);
+    tray.append(wrap);
+  });
+  const another = el("button", "wide", "+ Add another photo");
+  another.onclick = () => $("photo-input").click();
+  const go = el("button", "primary wide", pendingPhotos.length === 1 ? "Read recipe" : `Read recipe from ${pendingPhotos.length} photos`);
+  go.onclick = () => readPending();
+  openSheet([
+    el("h2", "", "Recipe photos"),
+    el("p", "muted small", "Add every page, like one photo for the ingredients and one for the steps. Then tap Read recipe."),
+    tray, go, another,
+  ]);
+}
+
+async function readPending() {
+  const files = pendingPhotos.slice();
   const progress = showProgress();
   try {
-    const recipe = await readRecipePhoto(file, progress.step);
+    const recipe = await readRecipePhoto(files, progress.step);
     progress.done();
-    if (!recipe.ingredients?.length) throw new Error("No ingredients found in that photo.");
+    if (!recipe.ingredients?.length) throw new Error("No ingredients found in those photos.");
+    pendingPhotos = [];
     editRecipe(null, recipe);
   } catch (err) {
     console.error(err);
     progress.done();
+    const retry = el("button", "wide", "Back to photos");
+    retry.onclick = () => showPhotoTray();
     openSheet([
-      el("h2", "", "Couldn't read that photo"),
-      el("p", "muted", "Try again with the whole recipe in frame and good light. " + (err.message || "")),
+      el("h2", "", "Couldn't read the recipe"),
+      el("p", "muted", "Try again with each page fully in frame and good light. " + (err.message || "")),
+      retry,
     ]);
   }
-};
+}
 
 let aiModel;
 async function getRecipeModel() {
@@ -520,18 +557,23 @@ function showProgress() {
   };
 }
 
-async function readRecipePhoto(file, step = () => {}) {
-  const data = await shrinkImage(file);
+async function readRecipePhoto(files, step = () => {}) {
+  const images = await Promise.all(files.map((f) => shrinkImage(f, files.length > 2 ? 1280 : 1600)));
   step("prepared");
   const model = await getRecipeModel();
   step("reading");
   const prompt =
-    "This is a photo of a recipe. Read it and return the recipe. " +
+    (files.length > 1
+      ? `These ${files.length} photos are pages of ONE recipe (for example ingredients on one, steps on another). Combine them into a single recipe. `
+      : "This is a photo of a recipe. ") +
+    "Read it and return the recipe. " +
     "For each ingredient, 'name' is what you'd write on a grocery list: short, capitalized, no amounts " +
     "(for example 'Flour', 'Chicken breast', 'Garlic'). Put the amount and any prep in 'note' " +
     "(for example '2 cups', '1 lb, diced'). Leave out water. " +
     "'steps' is the method as numbered lines. If there's no title, make a short one.";
-  const result = await model.generateContent([prompt, { inlineData: { mimeType: "image/jpeg", data } }]);
+  const result = await model.generateContent([
+    prompt, ...images.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } })),
+  ]);
   return JSON.parse(result.response.text());
 }
 
