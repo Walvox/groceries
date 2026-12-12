@@ -833,7 +833,7 @@ function renderHistory() {
   const groups = new Map(); // recipe id or typed name -> { title, recipeId, count, last }
   for (const m of plan) {
     const k = m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || "");
-    if (!groups.has(k)) groups.set(k, { title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
+    if (!groups.has(k)) groups.set(k, { key: k, title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
     const g = groups.get(k);
     g.count++;
     if (m.date > g.last) g.last = m.date;
@@ -855,6 +855,10 @@ function renderHistory() {
   box.replaceChildren(el("p", "muted small", "Tap a meal to plan it again."), ul);
 }
 
+// Every planned date for one history entry (a recipe or a typed meal).
+const mealsInGroup = (k) => plan.filter((m) => (m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || "")) === k)
+  .sort((a, b) => b.date.localeCompare(a.date));
+
 function planAgainSheet(g) {
   const date = input(todayYmd(), "date");
   const go = el("button", "primary wide", "Add to plan");
@@ -862,6 +866,38 @@ function planAgainSheet(g) {
   const parts = [el("h2", "", g.title), label("Which day?", date), go];
   const r = g.recipeId ? recipeById(g.recipeId) : null;
   if (r) { const open = el("button", "wide", "Open recipe"); open.onclick = () => viewRecipe(r); parts.push(open); }
+  // Dates it was planned, each deletable. Deleting removes it everywhere
+  // (history, week and month views, and the export).
+  const ms = mealsInGroup(g.key);
+  const fmtD = (d) => fromYmd(d).toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric", year: "numeric" });
+  const ul = el("ul", "rows");
+  for (const m of ms) {
+    const li = el("li", "row");
+    li.append(el("span", "name", fmtD(m.date)));
+    const x = el("button", "icon", "✕");
+    x.setAttribute("aria-label", `Delete ${g.title} on ${fmtD(m.date)}`);
+    x.onclick = async () => {
+      const { id, ...data } = m;
+      await deleteDoc(doc(db, "plan", id));
+      toast(`Deleted ${g.title} on ${fmtD(m.date)}`, "Undo", () => addDoc(collection(db, "plan"), data));
+      const left = mealsInGroup(g.key);
+      if (left.length) planAgainSheet({ ...g, count: left.length }); else closeSheet();
+    };
+    li.append(x);
+    ul.append(li);
+  }
+  parts.push(el("h3", "", `Planned ${ms.length} time${ms.length === 1 ? "" : "s"}`), ul);
+  if (ms.length > 1) {
+    const all = el("button", "danger wide", `Delete all ${ms.length} from history`);
+    let armed = false;
+    all.onclick = async () => {
+      if (!armed) { armed = true; all.textContent = "Tap again to delete all"; return; }
+      await Promise.all(ms.map((m) => deleteDoc(doc(db, "plan", m.id))));
+      closeSheet();
+      toast(`Deleted ${g.title} from history`);
+    };
+    parts.push(all);
+  }
   openSheet(parts);
 }
 
