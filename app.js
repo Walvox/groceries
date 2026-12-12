@@ -347,7 +347,35 @@ function renderList() {
     ul.replaceChildren(...out);
   }
   $("list-empty").hidden = on.length > 0;
+  $("clear-list").hidden = on.length === 0;
 }
+
+// Clear the whole list: either everything was bought, or just start over.
+$("clear-list").onclick = () => {
+  const on = items.filter((i) => i.onList);
+  if (!on.length) return;
+  const bought = el("button", "primary wide", `Mark all ${on.length} as bought`);
+  bought.onclick = async () => {
+    closeSheet();
+    await Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), {
+      onList: false, lastBought: serverTimestamp(), timesBought: increment(1),
+    })));
+    toast(`Cleared ${on.length} item${on.length === 1 ? "" : "s"} as bought`, "Undo", () =>
+      Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: true, lastBought: i.lastBought ?? null, timesBought: increment(-1) }))));
+  };
+  const remove = el("button", "danger wide", "Just remove them");
+  remove.onclick = async () => {
+    closeSheet();
+    await Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: false })));
+    toast(`Removed ${on.length} item${on.length === 1 ? "" : "s"}`, "Undo", () =>
+      Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: true }))));
+  };
+  openSheet([
+    el("h2", "", "Clear the list?"),
+    el("p", "muted small", "They stay in Saved, so you can add them again with one tap."),
+    bought, remove,
+  ]);
+};
 
 // ---------- Render: saved ----------
 $("saved-search").oninput = () => renderSaved();

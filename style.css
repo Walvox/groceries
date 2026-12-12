@@ -204,3 +204,4 @@ button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
 .check-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
 .check-row input { width: auto; }
 #plan-shop { margin: 0 0 10px; }
+#clear-list { margin-top: 8px; }
