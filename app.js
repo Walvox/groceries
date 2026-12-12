@@ -211,7 +211,9 @@ function renderList() {
     const li = el("li", "row");
     const check = el("button", "check"); check.setAttribute("aria-label", "Bought it");
     check.onclick = () => { li.classList.add("done"); setTimeout(() => boughtIt(item), 180); };
-    const name = el("button", "name", item.name);
+    const name = el("button", "name");
+    name.append(el("span", "", item.name));
+    name.append(el("small", "muted", addedText(item)));
     name.onclick = () => editItemSheet(item);
     const minus = el("button", "qtybtn", "−"); minus.onclick = () => setQty(item, item.qty - 1);
     const qty = el("span", "qty", String(item.qty ?? 1));
@@ -244,6 +246,17 @@ function renderSaved() {
     return li;
   }));
   $("saved-empty").hidden = items.length > 0;
+}
+
+function addedText(item) {
+  const secs = item.addedAt?.seconds;
+  if (!secs) return "Added just now";
+  const d = new Date(secs * 1000), today = new Date();
+  const dayStart = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
+  const days = Math.round((dayStart(today) - dayStart(d)) / 86400000);
+  if (days <= 0) return "Added today";
+  if (days === 1) return "Added yesterday";
+  return "Added " + d.toLocaleDateString(undefined, { weekday: days < 7 ? "short" : undefined, month: "short", day: "numeric" });
 }
 
 function lastBoughtText(item) {
