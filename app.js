@@ -533,8 +533,7 @@ function photoSlot(slot, title, hint) {
 function showPhotoTray() {
   const n = photos.ingredients.length + photos.steps.length;
   const go = el("button", "primary wide", "Read recipe");
-  go.disabled = n === 0;
-  go.onclick = () => readPending();
+  go.onclick = () => (n ? readPending() : toast("Add a photo of the ingredients or steps first"));
   openSheet([
     el("h2", "", "Recipe from photos"),
     photoSlot("ingredients", "Ingredients", "A photo of the ingredient list."),
