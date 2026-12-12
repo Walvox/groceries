@@ -58,7 +58,7 @@ function listen() {
   };
   unsubs.push(onSnapshot(collection(db, "items"), (snap) => {
     items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderList(); renderSaved(); renderSuggest();
+    renderList(); renderSaved(); renderSuggest(); renderRecipes();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "recipes"), (snap) => {
     recipes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -120,33 +120,25 @@ function addMany(text) {
   return n;
 }
 
-// Writing pad, made for the S Pen: a stack of separate lines, one item per line,
-// so each thing she writes lands in its own box. A fresh empty line is always
-// kept at the bottom. Nothing is focused on open, so the keyboard stays away
-// until a line is tapped with a finger.
+// Writing pad, made for the S Pen: separate lines, one item per line, so
+// each thing she writes lands in its own box. The lines are all created up
+// front and nothing on the page changes while she writes (changing the page
+// mid-stroke was interrupting the pen). Nothing is focused on open, so the
+// keyboard stays away unless a line is tapped with a finger.
 $("write-btn").onclick = () => {
   const lines = el("div", "writelines");
-  const addLine = () => {
-    const line = input("");
-    line.className = "writeline";
-    line.autocapitalize = "sentences";
-    line.enterKeyHint = "next";
-    line.setAttribute("aria-label", "Item");
-    line.oninput = () => {
-      const all = [...lines.children];
-      if (all[all.length - 1].value.trim()) addLine();
-    };
-    line.onkeydown = (e) => {
-      if (e.key !== "Enter") return;
-      e.preventDefault();
-      const all = [...lines.children];
-      const next = all[all.indexOf(line) + 1] || addLine();
-      next.focus();
-    };
-    lines.append(line);
-    return line;
+  const addLines = (n) => {
+    for (let i = 0; i < n; i++) {
+      const line = input("");
+      line.className = "writeline";
+      line.autocapitalize = "sentences";
+      line.setAttribute("aria-label", "Item");
+      lines.append(line);
+    }
   };
-  for (let i = 0; i < 6; i++) addLine();
+  addLines(10);
+  const more = el("button", "wide", "+ More lines");
+  more.onclick = () => addLines(5);
   const add = el("button", "primary wide", "Add to list");
   add.onclick = () => {
     const text = [...lines.children].map((l) => l.value).join("\n");
@@ -157,7 +149,7 @@ $("write-btn").onclick = () => {
   openSheet([
     el("h2", "", "Write a list"),
     el("p", "muted small", "One item per line. Write \"2 eggs\" for more than one."),
-    lines, add,
+    add, lines, more,
   ]);
 };
 
@@ -414,7 +406,9 @@ function renderRecipes() {
     const li = el("li", "row");
     const b = el("button", "name");
     b.append(el("span", "", r.name));
-    b.append(el("small", "muted", `${(r.ingredients || []).length} ingredients`));
+    const ings = r.ingredients || [];
+    const have = ings.filter((i) => stockOf(i.name) === "have").length;
+    b.append(el("small", "muted", `${ings.length} ingredients · you have ${have}`));
     b.onclick = () => viewRecipe(r);
     li.append(b);
     return li;
@@ -429,13 +423,15 @@ $("photo-input").onchange = async (e) => {
   const file = e.target.files?.[0];
   e.target.value = "";
   if (!file) return;
-  openSheet([el("h2", "", "Reading the recipe…"), el("p", "muted", "This usually takes 5 to 15 seconds.")]);
+  const progress = showProgress();
   try {
-    const recipe = await readRecipePhoto(file);
+    const recipe = await readRecipePhoto(file, progress.step);
+    progress.done();
     if (!recipe.ingredients?.length) throw new Error("No ingredients found in that photo.");
     editRecipe(null, recipe);
   } catch (err) {
     console.error(err);
+    progress.done();
     openSheet([
       el("h2", "", "Couldn't read that photo"),
       el("p", "muted", "Try again with the whole recipe in frame and good light. " + (err.message || "")),
@@ -473,9 +469,40 @@ async function getRecipeModel() {
   return aiModel;
 }
 
-async function readRecipePhoto(file) {
-  const model = await getRecipeModel();
+// Progress sheet. Gemini doesn't report how far along it is, so the bar moves
+// through the real steps (prepare photo, connect, read) and, while Gemini reads,
+// creeps toward 95% based on how long it usually takes.
+function showProgress() {
+  const bar = el("div", "progress-fill");
+  const track = el("div", "progress");
+  track.setAttribute("role", "progressbar");
+  track.setAttribute("aria-label", "Reading the recipe");
+  track.append(bar);
+  const label = el("p", "muted", "Getting the photo ready…");
+  openSheet([el("h2", "", "Reading the recipe"), track, label]);
+  let pct = 0, timer;
+  const set = (v) => { pct = v; bar.style.width = v + "%"; track.setAttribute("aria-valuenow", String(Math.round(v))); };
+  set(5);
+  return {
+    step(name) {
+      clearInterval(timer);
+      if (name === "prepared") { set(20); label.textContent = "Connecting…"; }
+      if (name === "reading") {
+        set(30); label.textContent = "Reading ingredients and steps…";
+        const start = Date.now();
+        // Eases toward 95% over roughly 15 seconds.
+        timer = setInterval(() => set(30 + 65 * (1 - Math.exp(-(Date.now() - start) / 6000))), 200);
+      }
+    },
+    done() { clearInterval(timer); set(100); },
+  };
+}
+
+async function readRecipePhoto(file, step = () => {}) {
   const data = await shrinkImage(file);
+  step("prepared");
+  const model = await getRecipeModel();
+  step("reading");
   const prompt =
     "This is a photo of a recipe. Read it and return the recipe. " +
     "For each ingredient, 'name' is what you'd write on a grocery list: short, capitalized, no amounts " +
@@ -496,18 +523,70 @@ async function shrinkImage(file, max = 1600) {
   return c.toDataURL("image/jpeg", 0.85).split(",")[1];
 }
 
+// Mark an ingredient as in the house (true) or used up (false).
+async function setHave(name, have) {
+  const it = matchItem(name);
+  if (have) {
+    if (it) await updateDoc(doc(db, "items", it.id), { lastBought: serverTimestamp() });
+    else await addDoc(collection(db, "items"), {
+      name: cap(clean(name)), key: key(name), qty: 1, onList: false, addedAt: null, category: guessCategory(name),
+      lastBought: serverTimestamp(), timesBought: 0, timesAdded: 0,
+    });
+  } else if (it) {
+    await updateDoc(doc(db, "items", it.id), { lastBought: null });
+  }
+}
+
+// Matches a recipe ingredient to a saved item, ignoring case and simple plurals
+// ("Eggs" matches "Egg", "Tomatoes" matches "Tomato").
+const singular = (k) => k.replace(/(oes|ies|es|s)$/, (m) => (m === "ies" ? "y" : m === "oes" ? "o" : m === "es" ? "e" : ""));
+function matchItem(name) {
+  const k = key(name);
+  return items.find((i) => i.key === k) || items.find((i) => singular(i.key) === singular(k)) || null;
+}
+// What we know about an ingredient: "list" (on the shopping list),
+// "have" (bought and not re-added since, so you should still have it), or "need".
+function stockOf(name) {
+  const it = matchItem(name);
+  if (it?.onList) return "list";
+  if (it && it.lastBought) return "have";
+  return "need";
+}
+
 function viewRecipe(r) {
   const checks = [];
   const ul = el("ul", "ingredients");
-  for (const ing of r.ingredients || []) {
-    const li = el("li");
-    const lab = el("label");
-    const cb = input("", "checkbox"); cb.checked = true;
-    checks.push([cb, ing]);
-    lab.append(cb, el("span", "", cap(ing.name)));
-    if (ing.note) lab.append(el("small", "muted", " " + ing.note));
-    li.append(lab); ul.append(li);
-  }
+  const render = () => {
+    ul.replaceChildren();
+    checks.length = 0;
+    for (const ing of r.ingredients || []) {
+      const st = stockOf(ing.name);
+      const li = el("li");
+      const lab = el("label");
+      const cb = input("", "checkbox");
+      cb.checked = st === "need";
+      checks.push([cb, ing]);
+      const text = el("span", "ing-text");
+      text.append(el("span", "", cap(ing.name)));
+      if (ing.note) text.append(el("small", "muted", " " + ing.note));
+      lab.append(cb, text);
+      li.append(lab);
+      if (st === "list") li.append(el("span", "badge badge-list", "On list"));
+      else {
+        // Tap to say you have it (or that you're out).
+        const b = el("button", "badge " + (st === "have" ? "badge-have" : "badge-need"), st === "have" ? "✓ Have it" : "Have it?");
+        b.setAttribute("aria-pressed", String(st === "have"));
+        b.onclick = async (e) => { e.preventDefault(); await setHave(ing.name, st !== "have"); render(); };
+        li.append(b);
+      }
+      ul.append(li);
+    }
+    const have = (r.ingredients || []).filter((i) => stockOf(i.name) === "have").length;
+    const listed = (r.ingredients || []).filter((i) => stockOf(i.name) === "list").length;
+    summary.textContent = `You have ${have} of ${(r.ingredients || []).length}` + (listed ? `, ${listed} already on the list` : "") + ". Only ticked items get added.";
+  };
+  const summary = el("p", "muted small");
+  render();
   const add = el("button", "primary wide", "Add ticked items to list");
   add.onclick = async () => {
     const chosen = checks.filter(([cb]) => cb.checked).map(([, ing]) => ing);
@@ -525,7 +604,7 @@ function viewRecipe(r) {
   edit.onclick = () => editRecipe(r);
   openSheet([
     el("h2", "", r.name),
-    el("p", "muted small", "Untick anything you already have."),
+    summary,
     ul, add,
     ...(r.steps ? [el("h3", "", "Steps"), steps] : []),
     edit,
