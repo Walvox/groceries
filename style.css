@@ -192,3 +192,6 @@ nav button { font-size: 12px; }
 .small-toggle { max-width: 240px; margin: 6px auto 4px; }
 .small-toggle button { padding: 6px; font-size: 14px; }
 .day.past { background: var(--bg); }
+
+button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
+#menu-btn { display: flex; align-items: center; }

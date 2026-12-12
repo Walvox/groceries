@@ -1017,12 +1017,82 @@ $("plan-shop").onclick = () => {
 $("menu-btn").onclick = () => {
   const out = el("button", "wide", "Sign out");
   out.onclick = () => { closeSheet(); signOut(auth); };
+  const exp = el("button", "primary wide", "Export my data");
+  exp.onclick = () => exportSheet();
   openSheet([
     el("h2", "", "Menu"),
     el("p", "muted small", "Signed in as " + (auth.currentUser?.email || "")),
-    out,
+    exp, out,
   ]);
 };
+
+// ---------- Export ----------
+// Downloads to the phone's Downloads folder. CSV files open in Google Sheets or Excel.
+function download(filename, text, type) {
+  const url = URL.createObjectURL(new Blob([text], { type }));
+  const a = el("a"); a.href = url; a.download = filename;
+  document.body.append(a); a.click(); a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 5000);
+}
+const csvCell = (v) => {
+  let t = v == null ? "" : String(v);
+  if (/^[=+\-@]/.test(t)) t = "'" + t; // stop spreadsheets treating text as a formula
+  return /[",\n]/.test(t) ? '"' + t.replace(/"/g, '""') + '"' : t;
+};
+const toCsv = (rows) => rows.map((r) => r.map(csvCell).join(",")).join("\r\n");
+const tsDate = (t) => (t?.seconds ? ymd(new Date(t.seconds * 1000)) : "");
+const stamp = () => todayYmd();
+
+function exportMeals() {
+  const rows = [["Date", "Day", "Meal", "From recipe", "Ingredients"]];
+  for (const m of [...plan].sort((a, b) => a.date.localeCompare(b.date))) {
+    const r = m.recipeId ? recipeById(m.recipeId) : null;
+    rows.push([m.date, fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long" }), mealTitle(m), r ? "Yes" : "No",
+      r ? (r.ingredients || []).map((i) => (i.note ? `${i.name} (${i.note})` : i.name)).join("; ") : ""]);
+  }
+  download(`meal-history-${stamp()}.csv`, toCsv(rows), "text/csv");
+}
+function exportItems() {
+  const rows = [["Item", "Aisle", "On list now", "Times added to list", "Times bought", "Last bought"]];
+  for (const i of [...items].sort((a, b) => a.key.localeCompare(b.key))) {
+    rows.push([cap(i.name), catOf(i), i.onList ? "Yes" : "No", i.timesAdded ?? "", i.timesBought ?? 0, tsDate(i.lastBought)]);
+  }
+  download(`grocery-items-${stamp()}.csv`, toCsv(rows), "text/csv");
+}
+function exportBackup() {
+  const plain = (o) => JSON.parse(JSON.stringify(o, (k, v) => (v && typeof v === "object" && "seconds" in v && "nanoseconds" in v ? new Date(v.seconds * 1000).toISOString() : v)));
+  const data = { exported: new Date().toISOString(), items: plain(items), recipes: plain(recipes), plan: plain(plan) };
+  download(`groceries-backup-${stamp()}.json`, JSON.stringify(data, null, 2), "application/json");
+}
+
+function exportSheet() {
+  const b1 = el("button", "wide", "Meal history (spreadsheet)");
+  b1.onclick = exportMeals;
+  const b2 = el("button", "wide", "Grocery items and buying history (spreadsheet)");
+  b2.onclick = exportItems;
+  const b3 = el("button", "wide", "Full backup (everything, JSON)");
+  b3.onclick = exportBackup;
+
+  // Optional tidy-up. Never automatic; storage is tiny (plain text).
+  const cutoff = ymd(addDays(startOfToday(), -365));
+  const old = plan.filter((m) => m.date < cutoff);
+  const tidy = el("button", "danger wide", `Remove ${old.length} planned meal${old.length === 1 ? "" : "s"} older than a year`);
+  tidy.disabled = !old.length;
+  tidy.onclick = async () => {
+    if (!tidy.dataset.armed) { tidy.dataset.armed = 1; tidy.textContent = "Tap again to remove them for good"; return; }
+    for (const m of old) await deleteDoc(doc(db, "plan", m.id));
+    closeSheet();
+    toast(`Removed ${old.length} old meal${old.length === 1 ? "" : "s"}`);
+  };
+  openSheet([
+    el("h2", "", "Export my data"),
+    el("p", "muted small", "Files save to your phone's Downloads. The spreadsheets open in Google Sheets or Excel."),
+    b1, b2, b3,
+    el("h3", "", "Tidy up (optional)"),
+    el("p", "muted small", "You don't need to: all of this is plain text and uses a tiny fraction of the free storage. Export first if you want to keep a copy."),
+    tidy,
+  ]);
+}
 
 // ---------- Little UI helpers ----------
 function el(tag, cls = "", text) {
