@@ -208,10 +208,9 @@ const CATEGORIES = [
   ["Produce", "apple,avocado,banana,basil,berr,broccoli,cabbage,carrot,cauliflower,celery,cilantro,corn,cucumber,fruit,garlic,ginger,grape,green bean,herb,kale,lemon,lettuce,lime,mango,melon,mushroom,onion,orange,parsley,peach,pear,pepper,pineapple,potato,romaine,salad,spinach,squash,strawberr,tomato,vegetable,zucchini"],
   ["Bakery", "bagel,baguette,bread,bun,cake,croissant,muffin,pita,roll,tortilla"],
   ["Meat & seafood", "bacon,beef,chicken,fish,ground,hot dog,lamb,pork,salmon,sausage,shrimp,steak,tilapia,tuna,turkey"],
-  ["Deli", "deli,ham,hummus,prosciutto,salami"],
-  ["Dairy & eggs", "butter,cheddar,cheese,cottage,cream,creamer,egg,milk,mozzarella,parmesan,sour cream,cream cheese,yogurt"],
-  ["Frozen", "frozen,ice cream,pizza,popsicle,waffle"],
-  ["Pantry", "baking,bean,broth,cereal,cinnamon,flour,honey,jam,jelly,ketchup,maple,mayo,mustard,noodle,oat,oil,olive,pasta,peanut,peanut butter,pickle,rice,salsa,salt,sauce,soup,spaghetti,spice,sugar,syrup,vanilla,vinegar,canned"],
+  ["Cooler", "butter,cheddar,cheese,cottage,cream,creamer,egg,milk,mozzarella,parmesan,sour cream,cream cheese,yogurt,deli,ham,hummus,prosciutto,salami,lunch meat,string cheese,dip,refrigerated"],
+  ["Freezer", "frozen,ice cream,bag of ice,frozen pizza,pizza rolls,popsicle,waffle,hot pocket,hotpocket,burrito,nugget,fries,tater tot,pot pie,lean cuisine,frozen dinner"],
+  ["Pantry", "baking,bean,broth,cereal,cinnamon,flour,honey,jam,jelly,ketchup,maple,mayo,mustard,noodle,oat,oil,olive,pasta,peanut,peanut butter,pickle,rice,salsa,salt,sauce,soup,spaghetti,spice,sugar,syrup,vanilla,vinegar,canned,pizza sauce"],
   ["Snacks", "candy,chip,chocolate,cookie,cracker,granola,nut,popcorn,pretzel,tortilla chip"],
   ["Drinks", "beer,coffee,juice,orange juice,soda,sparkling,tea,water,wine"],
   ["Household", "bag,battery,bleach,cleaner,detergent,dish,foil,napkin,paper towel,plastic wrap,sponge,toilet paper,trash"],
@@ -231,7 +230,12 @@ function guessCategory(name) {
   }
   return best;
 }
-const catOf = (item) => item.category || guessCategory(item.name);
+// Older group names, mapped to the current ones.
+const RENAMED = { "Dairy & eggs": "Cooler", "Deli": "Cooler", "Frozen": "Freezer" };
+const catOf = (item) => {
+  const c = RENAMED[item.category] || item.category;
+  return CAT_NAMES.includes(c) ? c : guessCategory(item.name);
+};
 
 // Flat or grouped view, remembered on each phone.
 let groupView = localStorage.getItem("groupView") === "1";
