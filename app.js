@@ -120,31 +120,45 @@ function addMany(text) {
   return n;
 }
 
-// Big writing pad, made for the S Pen: one item per line.
+// Writing pad, made for the S Pen: a stack of separate lines, one item per line,
+// so each thing she writes lands in its own box. A fresh empty line is always
+// kept at the bottom. Nothing is focused on open, so the keyboard stays away
+// until a line is tapped with a finger.
 $("write-btn").onclick = () => {
-  const pad = el("textarea", "writepad");
-  pad.placeholder = "Write one item per line\n\nmilk\n2 eggs\nbread";
-  pad.autocapitalize = "sentences";
-  // Pen first: inputMode "none" keeps the on-screen keyboard hidden.
-  // The Keyboard button switches it back on for typing.
-  let keyboardOn = localStorage.getItem("padKeyboard") === "1";
-  const kb = el("button", "wide icon-text");
-  const setKb = (on) => {
-    keyboardOn = on;
-    localStorage.setItem("padKeyboard", on ? "1" : "0");
-    pad.inputMode = on ? "text" : "none";
-    kb.textContent = on ? "✍️ Switch to pen only" : "⌨️ Show keyboard";
-    kb.setAttribute("aria-pressed", String(on));
+  const lines = el("div", "writelines");
+  const addLine = () => {
+    const line = input("");
+    line.className = "writeline";
+    line.autocapitalize = "sentences";
+    line.enterKeyHint = "next";
+    line.setAttribute("aria-label", "Item");
+    line.oninput = () => {
+      const all = [...lines.children];
+      if (all[all.length - 1].value.trim()) addLine();
+    };
+    line.onkeydown = (e) => {
+      if (e.key !== "Enter") return;
+      e.preventDefault();
+      const all = [...lines.children];
+      const next = all[all.indexOf(line) + 1] || addLine();
+      next.focus();
+    };
+    lines.append(line);
+    return line;
   };
-  setKb(keyboardOn);
-  kb.onclick = () => { setKb(!keyboardOn); pad.blur(); pad.focus(); };
+  for (let i = 0; i < 6; i++) addLine();
   const add = el("button", "primary wide", "Add to list");
   add.onclick = () => {
-    const n = addMany(pad.value);
+    const text = [...lines.children].map((l) => l.value).join("\n");
+    const n = addMany(text);
     closeSheet();
     if (n) toast(`Added ${n} item${n === 1 ? "" : "s"}`);
   };
-  openSheet([el("h2", "", "Write a list"), pad, add, kb]);
+  openSheet([
+    el("h2", "", "Write a list"),
+    el("p", "muted small", "One item per line. Write \"2 eggs\" for more than one."),
+    lines, add,
+  ]);
 };
 
 function parseQty(text) {
