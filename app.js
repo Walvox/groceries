@@ -363,16 +363,16 @@ $("clear-list").onclick = () => {
     toast(`Cleared ${on.length} item${on.length === 1 ? "" : "s"} as bought`, "Undo", () =>
       Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: true, lastBought: i.lastBought ?? null, timesBought: increment(-1) }))));
   };
-  const remove = el("button", "danger wide", "Just remove them");
+  const remove = el("button", "wide", "Move back to Saved (not bought)");
   remove.onclick = async () => {
     closeSheet();
     await Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: false })));
-    toast(`Removed ${on.length} item${on.length === 1 ? "" : "s"}`, "Undo", () =>
+    toast(`Moved ${on.length} item${on.length === 1 ? "" : "s"} back to Saved`, "Undo", () =>
       Promise.all(on.map((i) => updateDoc(doc(db, "items", i.id), { onList: true }))));
   };
   openSheet([
     el("h2", "", "Clear the list?"),
-    el("p", "muted small", "They stay in Saved, so you can add them again with one tap."),
+    el("p", "muted small", "Either way they stay in Saved, so you can add them again with one tap."),
     bought, remove,
   ]);
 };
