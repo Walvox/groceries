@@ -25,6 +25,7 @@ const db = initializeFirestore(fb, {
 const $ = (id) => document.getElementById(id);
 let items = [];   // all saved items
 let recipes = [];
+let plan = [];   // planned meals: { date: "YYYY-MM-DD", recipeId?, title }
 let unsubs = [];
 
 // ---------- Sign in ----------
@@ -58,21 +59,25 @@ function listen() {
   };
   unsubs.push(onSnapshot(collection(db, "items"), (snap) => {
     items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderList(); renderSaved(); renderSuggest(); renderRecipes();
+    renderList(); renderSaved(); renderSuggest(); renderRecipes(); renderPlan();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "recipes"), (snap) => {
     recipes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderRecipes();
+    renderRecipes(); renderPlan();
+  }, onErr));
+  unsubs.push(onSnapshot(collection(db, "plan"), (snap) => {
+    plan = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    renderPlan();
   }, onErr));
 }
 
 // ---------- Tabs ----------
-const titles = { list: "Shopping list", saved: "Saved items", recipes: "Recipes" };
+const titles = { list: "Shopping list", saved: "Saved items", recipes: "Recipes", plan: "Meal plan" };
 let currentTab = "list";
 function showTab(tab) {
   currentTab = tab;
   document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
-  for (const t of ["list", "saved", "recipes"]) $("tab-" + t).hidden = t !== tab;
+  for (const t of ["list", "saved", "recipes", "plan"]) $("tab-" + t).hidden = t !== tab;
   $("title").textContent = titles[tab];
 }
 document.querySelectorAll("nav button").forEach((b) => {
@@ -723,6 +728,254 @@ function parseIngredient(line) {
   const m = line.match(/^(.+?)\s+[-–—]\s+(.+)$/);
   return m ? { name: m[1], note: m[2] } : { name: line, note: "" };
 }
+
+// ---------- Meal plan ----------
+// Each planned meal is a document in "plan": a date (YYYY-MM-DD) plus either a
+// recipe or just a typed name ("Leftovers", "Pizza night").
+const pad2 = (n) => String(n).padStart(2, "0");
+const ymd = (d) => `${d.getFullYear()}-${pad2(d.getMonth() + 1)}-${pad2(d.getDate())}`;
+const fromYmd = (s) => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => new Date(d.getFullYear(), d.getMonth(), d.getDate() + n);
+const weekStart = (d) => addDays(d, -d.getDay()); // weeks start on Sunday
+const todayYmd = () => ymd(new Date());
+
+let planView = localStorage.getItem("planView") || "week";
+let planAnchor = new Date(); // any day inside the week or month being shown
+
+function syncPlanToggle() {
+  document.querySelectorAll("#plan-view-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.view === planView));
+  $("plan-shop").textContent = planView === "week" ? "Shop for this week" : "Shop for this month";
+  $("plan-cal").hidden = planView === "history";
+  $("plan-history").hidden = planView !== "history";
+}
+document.querySelectorAll("#plan-view-toggle button").forEach((b) => {
+  b.onclick = () => { planView = b.dataset.view; localStorage.setItem("planView", planView); syncPlanToggle(); renderPlan(); };
+});
+syncPlanToggle();
+$("plan-prev").onclick = () => { planAnchor = planView === "week" ? addDays(planAnchor, -7) : new Date(planAnchor.getFullYear(), planAnchor.getMonth() - 1, 1); renderPlan(); };
+$("plan-next").onclick = () => { planAnchor = planView === "week" ? addDays(planAnchor, 7) : new Date(planAnchor.getFullYear(), planAnchor.getMonth() + 1, 1); renderPlan(); };
+$("plan-today").onclick = () => { planAnchor = new Date(); renderPlan(); };
+
+// The dates currently on screen, as [first, last] YYYY-MM-DD strings.
+function planRange() {
+  if (planView === "week") { const s = weekStart(planAnchor); return [ymd(s), ymd(addDays(s, 6))]; }
+  const first = new Date(planAnchor.getFullYear(), planAnchor.getMonth(), 1);
+  const last = new Date(planAnchor.getFullYear(), planAnchor.getMonth() + 1, 0);
+  return [ymd(first), ymd(last)];
+}
+const mealsOn = (date) => plan.filter((m) => m.date === date)
+  .sort((a, b) => (a.createdAt?.seconds ?? 9e9) - (b.createdAt?.seconds ?? 9e9));
+const recipeById = (id) => recipes.find((r) => r.id === id);
+const mealTitle = (m) => (m.recipeId ? recipeById(m.recipeId)?.name : null) || m.title || "Meal";
+
+function mealChip(m) {
+  const b = el("button", "meal" + (m.recipeId ? " meal-recipe" : ""), mealTitle(m));
+  b.onclick = () => mealSheet(m);
+  return b;
+}
+
+// History: every meal you've planned, most picked first.
+function renderHistory() {
+  const box = $("plan-history");
+  const groups = new Map(); // recipe id or typed name -> { title, recipeId, count, last }
+  for (const m of plan) {
+    const k = m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || "");
+    if (!groups.has(k)) groups.set(k, { title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
+    const g = groups.get(k);
+    g.count++;
+    if (m.date > g.last) g.last = m.date;
+  }
+  const list = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+  if (!list.length) { box.replaceChildren(el("p", "empty", "Nothing planned yet. Meals you plan will show up here, most picked first.")); return; }
+  const today = todayYmd();
+  const ul = el("ul", "rows");
+  for (const g of list) {
+    const li = el("li", "row");
+    const b = el("button", "name");
+    b.append(el("span", "", (g.recipeId ? "📖 " : "") + g.title));
+    const when = g.last > today ? "next on " : "last on ";
+    b.append(el("small", "muted", `Picked ${g.count} time${g.count === 1 ? "" : "s"} · ${when}${fromYmd(g.last).toLocaleDateString(undefined, { month: "short", day: "numeric" })}`));
+    b.onclick = () => planAgainSheet(g);
+    li.append(b);
+    ul.append(li);
+  }
+  box.replaceChildren(el("p", "muted small", "Tap a meal to plan it again."), ul);
+}
+
+function planAgainSheet(g) {
+  const date = input(todayYmd(), "date");
+  const go = el("button", "primary wide", "Add to plan");
+  go.onclick = () => { if (date.value) saveMeal(date.value, g.recipeId ? { recipeId: g.recipeId, title: g.title } : { title: g.title }); };
+  const parts = [el("h2", "", g.title), label("Which day?", date), go];
+  const r = g.recipeId ? recipeById(g.recipeId) : null;
+  if (r) { const open = el("button", "wide", "Open recipe"); open.onclick = () => viewRecipe(r); parts.push(open); }
+  openSheet(parts);
+}
+
+function renderPlan() {
+  if (!$("plan-body")) return;
+  if (planView === "history") { renderHistory(); return; }
+  const body = $("plan-body");
+  const fmt = (d, o) => d.toLocaleDateString(undefined, o);
+  if (planView === "week") {
+    const s = weekStart(planAnchor);
+    $("plan-label").textContent = `${fmt(s, { month: "short", day: "numeric" })} – ${fmt(addDays(s, 6), { month: "short", day: "numeric" })}`;
+    const days = [];
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(s, i), key = ymd(d);
+      const row = el("div", "day" + (key === todayYmd() ? " today" : ""));
+      const head = el("div", "day-head");
+      head.append(el("span", "day-name", fmt(d, { weekday: "long" })), el("span", "muted small", fmt(d, { month: "short", day: "numeric" })));
+      const meals = el("div", "day-meals");
+      for (const m of mealsOn(key)) meals.append(mealChip(m));
+      const add = el("button", "meal-add", "+ Add meal");
+      add.setAttribute("aria-label", `Add a meal on ${fmt(d, { weekday: "long", month: "long", day: "numeric" })}`);
+      add.onclick = () => addMealSheet(key);
+      meals.append(add);
+      row.append(head, meals);
+      days.push(row);
+    }
+    body.replaceChildren(...days);
+  } else {
+    const first = new Date(planAnchor.getFullYear(), planAnchor.getMonth(), 1);
+    $("plan-label").textContent = fmt(first, { month: "long", year: "numeric" });
+    const grid = el("div", "month");
+    for (const n of ["S", "M", "T", "W", "T", "F", "S"]) grid.append(el("div", "month-dow", n));
+    const start = weekStart(first);
+    const lastDay = new Date(first.getFullYear(), first.getMonth() + 1, 0);
+    const end = addDays(weekStart(lastDay), 6);
+    for (let d = start; d <= end; d = addDays(d, 1)) {
+      const key = ymd(d);
+      const cell = el("button", "month-cell" + (d.getMonth() !== first.getMonth() ? " other" : "") + (key === todayYmd() ? " today" : ""));
+      const meals = mealsOn(key);
+      cell.append(el("span", "month-num", String(d.getDate())));
+      for (const m of meals.slice(0, 2)) cell.append(el("span", "month-meal", mealTitle(m)));
+      if (meals.length > 2) cell.append(el("span", "month-more", `+${meals.length - 2} more`));
+      cell.setAttribute("aria-label", `${fmt(d, { weekday: "long", month: "long", day: "numeric" })}, ${meals.length} meal${meals.length === 1 ? "" : "s"}`);
+      cell.onclick = () => daySheet(key);
+      grid.append(cell);
+    }
+    body.replaceChildren(grid);
+  }
+}
+
+// One day's meals (from the month view).
+function daySheet(date) {
+  const d = fromYmd(date);
+  const list = el("div", "day-meals");
+  for (const m of mealsOn(date)) list.append(mealChip(m));
+  const add = el("button", "primary wide", "+ Add meal");
+  add.onclick = () => addMealSheet(date);
+  openSheet([el("h2", "", d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })), list, add]);
+}
+
+// Pick a recipe or type a meal for a date.
+function addMealSheet(date) {
+  const d = fromYmd(date);
+  const search = input("", "search"); search.placeholder = "Search recipes…";
+  const ul = el("ul", "rows");
+  const typed = input(""); typed.placeholder = "e.g. Leftovers, Pizza night"; typed.autocapitalize = "words";
+  const addTyped = el("button", "wide", "Add this meal");
+  // Meals you've typed before, most recent first, for quick re-use.
+  const past = [...new Set(plan.filter((m) => !m.recipeId && m.title)
+    .sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0)).map((m) => m.title))].slice(0, 8);
+  const chips = el("div", "chips");
+  for (const t of past) { const c = el("button", "chip", t); c.onclick = () => saveMeal(date, { title: t }); chips.append(c); }
+
+  // Recipes, the ones you plan most often first.
+  const usage = (r) => plan.filter((m) => m.recipeId === r.id).length;
+  const draw = () => {
+    const q = key(search.value);
+    const list = recipes.filter((r) => !q || key(r.name).includes(q))
+      .sort((a, b) => usage(b) - usage(a) || a.name.localeCompare(b.name));
+    ul.replaceChildren(...list.map((r) => {
+      const li = el("li", "row");
+      const b = el("button", "name");
+      b.append(el("span", "", r.name));
+      b.append(el("small", "muted", `${(r.ingredients || []).length} ingredients`));
+      b.onclick = () => saveMeal(date, { recipeId: r.id, title: r.name });
+      li.append(b);
+      return li;
+    }));
+    if (!list.length) ul.replaceChildren(el("li", "empty", recipes.length ? "No recipes match." : "No recipes yet. Type a meal below."));
+  };
+  search.oninput = draw;
+  draw();
+  addTyped.onclick = () => { const t = cap(clean(typed.value)); if (t) saveMeal(date, { title: t }); };
+  openSheet([
+    el("h2", "", "Add a meal · " + d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })),
+    el("h3", "", "From your recipes"), search, ul,
+    el("h3", "", "Or type a meal"), ...(past.length ? [chips] : []), typed, addTyped,
+  ]);
+}
+
+async function saveMeal(date, meal) {
+  await addDoc(collection(db, "plan"), { date, ...meal, createdAt: serverTimestamp() });
+  closeSheet();
+  toast(`Planned ${meal.title} for ${fromYmd(date).toLocaleDateString(undefined, { weekday: "long" })}`);
+}
+
+// A planned meal: open its recipe, move it, or remove it.
+function mealSheet(m) {
+  const r = m.recipeId ? recipeById(m.recipeId) : null;
+  const date = input(m.date, "date");
+  const move = el("button", "wide", "Move to this date");
+  move.onclick = async () => { if (date.value) { await updateDoc(doc(db, "plan", m.id), { date: date.value }); closeSheet(); } };
+  const rm = el("button", "danger wide", "Remove from plan");
+  rm.onclick = async () => { await deleteDoc(doc(db, "plan", m.id)); closeSheet(); toast(`Removed ${mealTitle(m)}`); };
+  const parts = [el("h2", "", mealTitle(m)),
+    el("p", "muted small", fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))];
+  if (r) { const open = el("button", "primary wide", "Open recipe"); open.onclick = () => viewRecipe(r); parts.push(open); }
+  parts.push(label("Date", date), move, rm);
+  openSheet(parts);
+}
+
+// Everything the planned recipes need for the week/month on screen,
+// merged, with what you have or already listed unticked.
+$("plan-shop").onclick = () => {
+  const [from, to] = planRange();
+  const meals = plan.filter((m) => m.date >= from && m.date <= to && m.recipeId && recipeById(m.recipeId));
+  if (!meals.length) { toast("No recipes planned in this " + planView + " yet"); return; }
+  const need = new Map(); // ingredient key -> { name, recipes: Set }
+  for (const m of meals) {
+    const r = recipeById(m.recipeId);
+    for (const ing of r.ingredients || []) {
+      const k = singular(key(ing.name));
+      if (!need.has(k)) need.set(k, { name: ing.name, recipes: new Set() });
+      need.get(k).recipes.add(r.name);
+    }
+  }
+  const checks = [];
+  const ul = el("ul", "ingredients");
+  const entries = [...need.values()].sort((a, b) => CAT_NAMES.indexOf(guessCategory(a.name)) - CAT_NAMES.indexOf(guessCategory(b.name)));
+  for (const n of entries) {
+    const st = stockOf(n.name);
+    const li = el("li");
+    const lab = el("label");
+    const cb = input("", "checkbox"); cb.checked = st === "need";
+    checks.push([cb, n]);
+    const text = el("span", "ing-text");
+    text.append(el("span", "", cap(n.name)), el("small", "muted", " for " + [...n.recipes].join(", ")));
+    lab.append(cb, text);
+    li.append(lab);
+    if (st === "list") li.append(el("span", "badge badge-list", "On list"));
+    if (st === "have") li.append(el("span", "badge badge-have", "✓ Have it"));
+    ul.append(li);
+  }
+  const add = el("button", "primary wide", "Add ticked items to list");
+  add.onclick = async () => {
+    const chosen = checks.filter(([cb]) => cb.checked).map(([, n]) => n);
+    for (const n of chosen) await addToList(n.name, 1);
+    closeSheet();
+    toast(`Added ${chosen.length} item${chosen.length === 1 ? "" : "s"} to the list`);
+  };
+  const recipeNames = [...new Set(meals.map((m) => mealTitle(m)))];
+  openSheet([
+    el("h2", "", planView === "week" ? "Shopping for this week" : "Shopping for this month"),
+    el("p", "muted small", `${recipeNames.length} recipe${recipeNames.length === 1 ? "" : "s"}: ${recipeNames.join(", ")}. Things you have or already listed are unticked.`),
+    add, ul,
+  ]);
+};
 
 // ---------- Menu ----------
 $("menu-btn").onclick = () => {

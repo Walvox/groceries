@@ -67,12 +67,33 @@
         <ul id="recipes" class="rows"></ul>
         <p id="recipes-empty" class="empty" hidden>No recipes yet.</p>
       </div>
+
+      <!-- PLAN TAB -->
+      <div id="tab-plan" class="tab" hidden>
+        <div id="plan-view-toggle" class="toggle">
+          <button data-view="week">Week</button>
+          <button data-view="month">Month</button>
+          <button data-view="history">History</button>
+        </div>
+        <div id="plan-cal">
+        <div class="plan-nav">
+          <button id="plan-prev" class="icon" aria-label="Previous">‹</button>
+          <h2 id="plan-label"></h2>
+          <button id="plan-next" class="icon" aria-label="Next">›</button>
+        </div>
+        <button id="plan-today" class="link-btn">Go to today</button>
+        <div id="plan-body"></div>
+        <button id="plan-shop" class="primary wide">Shop for this week</button>
+        </div>
+        <div id="plan-history" hidden></div>
+      </div>
     </main>
 
     <nav>
       <button data-tab="list" class="active"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 3h3l2.4 11.2a1 1 0 0 0 1 .8h9.2a1 1 0 0 0 1-.8L20.5 7H6"/><circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/></svg>List</button>
       <button data-tab="saved"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2.8l2.8 5.8 6.3.9-4.6 4.4 1.1 6.3L12 17.2l-5.6 3 1.1-6.3-4.6-4.4 6.3-.9z"/></svg>Saved</button>
       <button data-tab="recipes"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 4.5A2.5 2.5 0 0 1 6.5 2H20v17H6.5A2.5 2.5 0 0 0 4 21.5z"/><path d="M4 21.5A2.5 2.5 0 0 1 6.5 19H20v3H6.5"/></svg>Recipes</button>
+      <button data-tab="plan"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="4.5" width="18" height="16.5" rx="2"/><path d="M3 9.5h18M8 2.5v4M16 2.5v4"/></svg>Plan</button>
     </nav>
   </section>
 
