@@ -102,11 +102,32 @@ $("add-form").onsubmit = (e) => {
   const v = $("add-input").value;
   $("add-input").value = "";
   renderSuggest();
-  // Several items at once: "milk, eggs, bread". Quantities: "2 milk" or "milk x2".
-  for (const part of v.split(/[,\n]/)) {
+  addMany(v);
+};
+
+// Several items at once: "milk, eggs, bread" or one per line. Quantities: "2 milk" or "milk x2".
+function addMany(text) {
+  let n = 0;
+  for (const part of text.split(/[,\n]/)) {
     const { name, qty } = parseQty(part);
-    if (name) addToList(name, qty);
+    if (name) { addToList(name, qty); n++; }
   }
+  return n;
+}
+
+// Big writing pad, made for the S Pen: one item per line.
+$("write-btn").onclick = () => {
+  const pad = el("textarea", "writepad");
+  pad.placeholder = "Write one item per line\n\nmilk\n2 eggs\nbread";
+  pad.autocapitalize = "sentences";
+  const add = el("button", "primary wide", "Add to list");
+  add.onclick = () => {
+    const n = addMany(pad.value);
+    closeSheet();
+    if (n) toast(`Added ${n} item${n === 1 ? "" : "s"}`);
+  };
+  openSheet([el("h2", "", "Write a list"), pad, add]);
+  setTimeout(() => pad.focus(), 50);
 };
 
 function parseQty(text) {
