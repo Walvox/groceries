@@ -113,7 +113,8 @@ const clean = (s) => s.trim().replace(/\s+/g, " ");
 // Every word starts with a capital: "ground beef" shows as "Ground Beef".
 const cap = (s) => (s ? s.replace(/(^|[\s\-\/(])(\p{Ll})/gu, (m, sep, ch) => sep + ch.toLocaleUpperCase()) : s);
 const key = (s) => clean(s).toLowerCase();
-const findItem = (name) => items.find((i) => i.key === key(name));
+// Same item even if typed differently: case and simple plurals are ignored ("egg" = "Eggs").
+const findItem = (name) => matchItem(name);
 
 // Put an item on the list (creating it in Saved if it's new).
 async function addToList(name, qty = 1) {
@@ -141,7 +142,7 @@ $("save-form").onsubmit = async (e) => {
   $("save-input").value = "";
   const added = [], had = [];
   for (const name of names) {
-    if (findItem(name)) { had.push(name); continue; }
+    if (findItem(name)) { had.push(findItem(name).name); continue; }
     await addDoc(collection(db, "items"), {
       name, key: key(name), qty: 1, onList: false, addedAt: null, category: guessCategory(name),
       lastBought: null, timesBought: 0, timesAdded: 0,
