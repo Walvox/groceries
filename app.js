@@ -776,9 +776,9 @@ const startOfToday = () => { const d = new Date(); return new Date(d.getFullYear
 let planAnchor = startOfToday();
 
 // Week view style: "calendar" (7 columns) or "list" (one row per day). Remembered per phone.
-let weekStyle = localStorage.getItem("weekStyle") || "calendar";
+let weekStyle = localStorage.getItem("weekStyle2") || "list";
 document.querySelectorAll("#week-style button").forEach((b) => {
-  b.onclick = () => { weekStyle = b.dataset.style; localStorage.setItem("weekStyle", weekStyle); syncPlanToggle(); renderPlan(); };
+  b.onclick = () => { weekStyle = b.dataset.style; localStorage.setItem("weekStyle2", weekStyle); syncPlanToggle(); renderPlan(); };
 });
 
 function syncPlanToggle() {

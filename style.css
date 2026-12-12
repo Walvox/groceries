@@ -185,7 +185,7 @@ nav button { font-size: 12px; }
 .week-dow { font-size: 12px; font-weight: 700; color: var(--muted); }
 .week-cell.today .week-dow { color: var(--green); }
 .week-num { font-size: 18px; font-weight: 700; }
-.week-meal { font-size: 11px; line-height: 1.25; background: var(--green-soft); border-radius: 6px; padding: 3px 3px; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
+.week-meal { font-size: 11px; line-height: 1.25; background: var(--green-soft); border-radius: 6px; padding: 3px 3px 0; border-bottom: 3px solid var(--green-soft); overflow-wrap: anywhere; display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; line-clamp: 3; overflow: hidden; }
 .week-meal.is-recipe { border-left: 3px solid var(--green); }
 .week-add { margin-top: auto; text-align: center; font-size: 13px; color: var(--muted); border: 1px dashed var(--field-border); border-radius: 6px; padding: 3px 0; }
 
