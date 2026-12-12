@@ -10,7 +10,7 @@ import {
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
-  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, serverTimestamp, increment,
+  collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, setDoc, serverTimestamp, increment,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
 import { firebaseConfig, recaptchaSiteKey } from "./config.js";
 const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
@@ -64,6 +64,11 @@ function listen() {
   unsubs.push(onSnapshot(collection(db, "recipes"), (snap) => {
     recipes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
     renderRecipes(); renderPlan();
+  }, onErr));
+  unsubs.push(onSnapshot(collection(db, "meta"), (snap) => {
+    const d = snap.docs.find((x) => x.id === "sections");
+    setSections(d?.data()?.list);
+    renderList(); renderSaved();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "plan"), (snap) => {
     plan = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -254,7 +259,8 @@ function boughtIt(item) {
 
 // ---------- Categories ----------
 // In rough store order. Each item gets a guess from its name; you can change it when editing.
-const CATEGORIES = [
+// The list is shared between both phones (meta/sections) and editable from the menu.
+const DEFAULT_SECTIONS = [
   ["Produce", "apple,avocado,banana,basil,berr,broccoli,cabbage,carrot,cauliflower,celery,cilantro,corn,cucumber,fruit,garlic,ginger,grape,green bean,herb,kale,lemon,lettuce,lime,mango,melon,mushroom,onion,orange,parsley,peach,pear,pepper,pineapple,potato,romaine,salad,spinach,squash,strawberr,tomato,vegetable,zucchini"],
   ["Bakery", "bagel,baguette,bread,bun,cake,croissant,muffin,pita,roll,tortilla"],
   ["Meat & seafood", "bacon,beef,chicken,fish,ground,hot dog,lamb,pork,salmon,sausage,shrimp,steak,tilapia,tuna,turkey"],
@@ -264,16 +270,22 @@ const CATEGORIES = [
   ["Snacks", "candy,chip,chocolate,cookie,cracker,granola,nut,popcorn,pretzel,tortilla chip"],
   ["Drinks", "beer,coffee,juice,orange juice,soda,sparkling,tea,water,wine"],
   ["Household", "bag,battery,bleach,cleaner,detergent,dish,foil,napkin,paper towel,plastic wrap,sponge,toilet paper,trash"],
-  ["Personal care", "conditioner,deodorant,floss,lotion,medicine,razor,shampoo,soap,tissue,toothbrush,toothpaste,vitamin"],
+  ["Personal care", "conditioner,deodorant,floss,lotion,razor,shampoo,soap,tissue,toothbrush,toothpaste"],
+  ["Pharmacy", "allergy,antacid,advil,bandage,band-aid,cold medicine,cough,first aid,ibuprofen,medicine,pharmacy,prescription,tylenol,vitamin,thermometer,pain relief"],
 ];
 const OTHER = "Other";
-const CAT_NAMES = [...CATEGORIES.map(([c]) => c), OTHER];
+let CATEGORIES = DEFAULT_SECTIONS;
+let CAT_NAMES = [...CATEGORIES.map(([c]) => c), OTHER];
+function setSections(list) {
+  CATEGORIES = Array.isArray(list) && list.length ? list.map((x) => [x.name, x.words || ""]) : DEFAULT_SECTIONS;
+  CAT_NAMES = [...CATEGORIES.map(([c]) => c), OTHER];
+}
 
 function guessCategory(name) {
   const k = " " + key(name) + " ";
   let best = OTHER, bestLen = 0;
   for (const [cat, words] of CATEGORIES) {
-    for (const w of words.split(",")) {
+    for (const w of words.split(",").map((x) => x.trim().toLowerCase()).filter(Boolean)) {
       // Longest matching keyword wins, so "ice cream" beats "cream".
       if (w.length > bestLen && k.includes(" " + w)) { best = cat; bestLen = w.length; }
     }
@@ -1050,12 +1062,111 @@ $("menu-btn").onclick = () => {
   out.onclick = () => { closeSheet(); signOut(auth); };
   const exp = el("button", "primary wide", "Export my data");
   exp.onclick = () => exportSheet();
+  const sec = el("button", "primary wide", "Store sections");
+  sec.onclick = () => sectionsSheet();
   openSheet([
     el("h2", "", "Menu"),
     el("p", "muted small", "Signed in as " + (auth.currentUser?.email || "")),
-    exp, out,
+    sec, exp, out,
   ]);
 };
+
+// ---------- Store sections editor ----------
+// Add, rename, reorder or remove the sections used by "By aisle".
+// Saved to meta/sections so both phones share them. "Other" is always last.
+async function saveSections(list) {
+  await setDoc(doc(db, "meta", "sections"), { list: list.map(([name, words]) => ({ name, words })) });
+}
+function sectionsSheet() {
+  const list = CATEGORIES.map(([n, w]) => [n, w]);
+  const ul = el("ul", "rows sections");
+  list.forEach(([name], i) => {
+    const li = el("li", "row");
+    const count = items.filter((it) => catOf(it) === name).length;
+    const txt = el("button", "row-main");
+    txt.append(el("span", "", name), el("small", "muted", ` ${count} item${count === 1 ? "" : "s"}`));
+    txt.onclick = () => sectionEditSheet(i);
+    const up = el("button", "icon", "↑"); up.setAttribute("aria-label", `Move ${name} up`); up.disabled = i === 0;
+    up.onclick = async () => { [list[i - 1], list[i]] = [list[i], list[i - 1]]; await saveSections(list); sectionsSheet(); };
+    const down = el("button", "icon", "↓"); down.setAttribute("aria-label", `Move ${name} down`); down.disabled = i === list.length - 1;
+    down.onclick = async () => { [list[i + 1], list[i]] = [list[i], list[i + 1]]; await saveSections(list); sectionsSheet(); };
+    li.append(txt, up, down);
+    ul.append(li);
+  });
+  const add = el("button", "primary wide", "+ Add a section");
+  add.onclick = () => sectionEditSheet(-1);
+  openSheet([
+    el("h2", "", "Store sections"),
+    el("p", "muted small", "In the order you walk the store. Tap one to rename it, change its words, or remove it. Use the arrows to reorder. \"Other\" is always last."),
+    add, ul,
+  ]);
+}
+function sectionEditSheet(i) {
+  const list = CATEGORIES.map(([n, w]) => [n, w]);
+  const isNew = i < 0;
+  const [oldName, oldWords] = isNew ? ["", ""] : list[i];
+  const name = input(oldName);
+  const words = el("textarea");
+  words.rows = 4;
+  words.value = oldWords.split(",").map((x) => x.trim()).filter(Boolean).join(", ");
+  const moveBox = input("", "checkbox"); moveBox.checked = true;
+  const moveLab = el("label", "check-row"); moveLab.append(moveBox, el("span", "", " Also move saved items that match these words"));
+  const save = el("button", "primary wide", isNew ? "Add section" : "Save");
+  save.onclick = async () => {
+    const n = cap(clean(name.value));
+    if (!n) { toast("Give the section a name"); return; }
+    if (n.toLowerCase() === OTHER.toLowerCase() || list.some(([x], j) => j !== i && x.toLowerCase() === n.toLowerCase())) {
+      toast(`There's already a section called "${n}"`); return;
+    }
+    const w = words.value.split(/[,\n]/).map((x) => x.trim().toLowerCase()).filter(Boolean).join(",");
+    if (isNew) list.push([n, w]); else list[i] = [n, w];
+    save.disabled = true;
+    try {
+      await saveSections(list);
+      const jobs = [];
+      // Renamed: keep its items with it.
+      if (!isNew && oldName !== n) {
+        for (const it of items) if (it.category === oldName) jobs.push(updateDoc(doc(db, "items", it.id), { category: n }));
+      }
+      if (moveBox.checked && w) {
+        for (const it of items) if (guessCategory(it.name) === n && catOf(it) !== n && it.category !== oldName)
+          jobs.push(updateDoc(doc(db, "items", it.id), { category: n }));
+      }
+      await Promise.all(jobs);
+      toast(isNew ? `Added ${n}` : `Saved ${n}`);
+      sectionsSheet();
+    } catch (e) {
+      console.error(e); save.disabled = false;
+      toast("Couldn't save: " + (e.code || e.message));
+    }
+  };
+  const parts = [
+    el("h2", "", isNew ? "New section" : "Edit section"),
+    label("Name", name),
+    label("Words that go here (comma separated)", words),
+    el("p", "muted small", "New items with any of these words go in this section, for example \"tylenol, vitamin, bandage\"."),
+    moveLab, save,
+  ];
+  if (!isNew) {
+    const rm = el("button", "wide danger", "Remove this section");
+    let armed = false;
+    rm.onclick = async () => {
+      if (!armed) { armed = true; rm.textContent = "Tap again to remove"; return; }
+      list.splice(i, 1);
+      await saveSections(list);
+      const jobs = items.filter((it) => it.category === oldName)
+        .map((it) => updateDoc(doc(db, "items", it.id), { category: guessCategory(it.name) }));
+      await Promise.all(jobs);
+      toast(`Removed ${oldName}. Its items moved to their best match.`);
+      sectionsSheet();
+    };
+    parts.push(rm);
+  }
+  const back = el("button", "wide", "Back");
+  back.onclick = () => sectionsSheet();
+  parts.push(back);
+  openSheet(parts);
+}
 
 // ---------- Export ----------
 // Downloads to the phone's Downloads folder. CSV files open in Google Sheets or Excel.

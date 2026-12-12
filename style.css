@@ -199,3 +199,7 @@ button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
 .photo-slot h3 { margin: 0 0 2px; font-size: 17px; }
 .photo-btns { display: flex; gap: 8px; margin-top: 8px; }
 .photo-btns button { flex: 1; }
+.sections .row { gap: 4px; }
+.row-main { flex: 1; text-align: left; background: transparent; border: 0; padding: 10px 4px; font-size: 16px; color: var(--text); }
+.check-row { display: flex; align-items: center; gap: 8px; margin: 8px 0; }
+.check-row input { width: auto; }
