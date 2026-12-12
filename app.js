@@ -332,7 +332,7 @@ function listRow(item) {
 
 function renderList() {
   const on = items.filter((i) => i.onList)
-    .sort((a, b) => (a.addedAt?.seconds ?? 9e9) - (b.addedAt?.seconds ?? 9e9));
+    .sort((a, b) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" }));
   const ul = $("list");
   if (!groupView) {
     ul.replaceChildren(...on.map(listRow));
