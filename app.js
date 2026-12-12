@@ -87,7 +87,7 @@ async function addToList(name, qty = 1) {
   const existing = findItem(name);
   if (!existing) {
     await addDoc(collection(db, "items"), {
-      name, key: key(name), qty, onList: true, addedAt: serverTimestamp(),
+      name, key: key(name), qty, onList: true, addedAt: serverTimestamp(), category: guessCategory(name),
       lastBought: null, timesBought: 0,
     });
   } else if (existing.onList) {
@@ -202,25 +202,84 @@ function boughtIt(item) {
     }));
 }
 
+// ---------- Categories ----------
+// In rough store order. Each item gets a guess from its name; you can change it when editing.
+const CATEGORIES = [
+  ["Produce", "apple,avocado,banana,basil,berr,broccoli,cabbage,carrot,cauliflower,celery,cilantro,corn,cucumber,fruit,garlic,ginger,grape,green bean,herb,kale,lemon,lettuce,lime,mango,melon,mushroom,onion,orange,parsley,peach,pear,pepper,pineapple,potato,romaine,salad,spinach,squash,strawberr,tomato,vegetable,zucchini"],
+  ["Bakery", "bagel,baguette,bread,bun,cake,croissant,muffin,pita,roll,tortilla"],
+  ["Meat & seafood", "bacon,beef,chicken,fish,ground,hot dog,lamb,pork,salmon,sausage,shrimp,steak,tilapia,tuna,turkey"],
+  ["Deli", "deli,ham,hummus,prosciutto,salami"],
+  ["Dairy & eggs", "butter,cheddar,cheese,cottage,cream,creamer,egg,milk,mozzarella,parmesan,sour cream,cream cheese,yogurt"],
+  ["Frozen", "frozen,ice cream,pizza,popsicle,waffle"],
+  ["Pantry", "baking,bean,broth,cereal,cinnamon,flour,honey,jam,jelly,ketchup,maple,mayo,mustard,noodle,oat,oil,olive,pasta,peanut,peanut butter,pickle,rice,salsa,salt,sauce,soup,spaghetti,spice,sugar,syrup,vanilla,vinegar,canned"],
+  ["Snacks", "candy,chip,chocolate,cookie,cracker,granola,nut,popcorn,pretzel,tortilla chip"],
+  ["Drinks", "beer,coffee,juice,orange juice,soda,sparkling,tea,water,wine"],
+  ["Household", "bag,battery,bleach,cleaner,detergent,dish,foil,napkin,paper towel,plastic wrap,sponge,toilet paper,trash"],
+  ["Personal care", "conditioner,deodorant,floss,lotion,medicine,razor,shampoo,soap,tissue,toothbrush,toothpaste,vitamin"],
+];
+const OTHER = "Other";
+const CAT_NAMES = [...CATEGORIES.map(([c]) => c), OTHER];
+
+function guessCategory(name) {
+  const k = " " + key(name) + " ";
+  let best = OTHER, bestLen = 0;
+  for (const [cat, words] of CATEGORIES) {
+    for (const w of words.split(",")) {
+      // Longest matching keyword wins, so "ice cream" beats "cream".
+      if (w.length > bestLen && k.includes(" " + w)) { best = cat; bestLen = w.length; }
+    }
+  }
+  return best;
+}
+const catOf = (item) => item.category || guessCategory(item.name);
+
+// Flat or grouped view, remembered on each phone.
+let groupView = localStorage.getItem("groupView") === "1";
+function syncViewToggle() {
+  document.querySelectorAll("#view-toggle button").forEach((b) =>
+    b.classList.toggle("active", (b.dataset.view === "groups") === groupView));
+}
+document.querySelectorAll("#view-toggle button").forEach((b) => {
+  b.onclick = () => {
+    groupView = b.dataset.view === "groups";
+    localStorage.setItem("groupView", groupView ? "1" : "0");
+    syncViewToggle(); renderList();
+  };
+});
+syncViewToggle();
+
 // ---------- Render: list ----------
+function listRow(item) {
+  const li = el("li", "row");
+  const check = el("button", "check"); check.setAttribute("aria-label", "Bought it");
+  check.onclick = () => { li.classList.add("done"); setTimeout(() => boughtIt(item), 180); };
+  const name = el("button", "name");
+  name.append(el("span", "", item.name));
+  name.append(el("small", "muted", addedText(item)));
+  name.onclick = () => editItemSheet(item);
+  const minus = el("button", "qtybtn", "−"); minus.onclick = () => setQty(item, item.qty - 1);
+  const qty = el("span", "qty", String(item.qty ?? 1));
+  const plus = el("button", "qtybtn", "+"); plus.onclick = () => setQty(item, (item.qty ?? 1) + 1);
+  li.append(check, name, minus, qty, plus);
+  return li;
+}
+
 function renderList() {
   const on = items.filter((i) => i.onList)
     .sort((a, b) => (a.addedAt?.seconds ?? 9e9) - (b.addedAt?.seconds ?? 9e9));
   const ul = $("list");
-  ul.replaceChildren(...on.map((item) => {
-    const li = el("li", "row");
-    const check = el("button", "check"); check.setAttribute("aria-label", "Bought it");
-    check.onclick = () => { li.classList.add("done"); setTimeout(() => boughtIt(item), 180); };
-    const name = el("button", "name");
-    name.append(el("span", "", item.name));
-    name.append(el("small", "muted", addedText(item)));
-    name.onclick = () => editItemSheet(item);
-    const minus = el("button", "qtybtn", "−"); minus.onclick = () => setQty(item, item.qty - 1);
-    const qty = el("span", "qty", String(item.qty ?? 1));
-    const plus = el("button", "qtybtn", "+"); plus.onclick = () => setQty(item, (item.qty ?? 1) + 1);
-    li.append(check, name, minus, qty, plus);
-    return li;
-  }));
+  if (!groupView) {
+    ul.replaceChildren(...on.map(listRow));
+  } else {
+    const out = [];
+    for (const cat of CAT_NAMES) {
+      const inCat = on.filter((i) => catOf(i) === cat);
+      if (!inCat.length) continue;
+      out.push(el("li", "cat-head", `${cat} (${inCat.length})`));
+      out.push(...inCat.map(listRow));
+    }
+    ul.replaceChildren(...out);
+  }
   $("list-empty").hidden = on.length > 0;
 }
 
@@ -278,10 +337,15 @@ function editItemSheet(item) {
     if (!n) return;
     const other = findItem(n);
     if (other && other.id !== item.id) { toast(`You already have "${other.name}"`); return; }
-    await updateDoc(doc(db, "items", item.id), { name: n, key: key(n), qty: Math.max(1, parseInt(qty.value) || 1) });
+    await updateDoc(doc(db, "items", item.id), {
+      name: n, key: key(n), qty: Math.max(1, parseInt(qty.value) || 1), category: cat.value,
+    });
     closeSheet();
   };
-  const parts = [el("h2", "", "Edit item"), label("Name", name), label("How many", qty), save];
+  const cat = el("select");
+  for (const c of CAT_NAMES) { const o = el("option", "", c); o.value = c; cat.append(o); }
+  cat.value = catOf(item);
+  const parts = [el("h2", "", "Edit item"), label("Name", name), label("How many", qty), label("Aisle / category", cat), save];
   if (item.onList) {
     const rm = el("button", "wide", "Take off the list");
     rm.onclick = () => { updateDoc(doc(db, "items", item.id), { onList: false }); closeSheet(); };

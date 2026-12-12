@@ -29,7 +29,7 @@ body {
 }
 [hidden] { display: none !important; }
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
-input, textarea {
+input, textarea, select {
   font: inherit; color: var(--text); background: var(--card);
   border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%;
 }
@@ -65,7 +65,10 @@ nav {
 }
 nav button { flex: 1; padding: 8px 0 10px; font-size: 13px; color: var(--muted); display: flex; flex-direction: column; align-items: center; }
 nav button span { font-size: 22px; }
-nav button.active { color: var(--green); font-weight: 700; }
+nav { padding-left: 6px; padding-right: 6px; gap: 6px; padding-top: 6px; }
+nav button { border-radius: 14px; margin-bottom: 6px; }
+nav button.active { color: #fff; background: var(--green); font-weight: 700; }
+@media (prefers-color-scheme: dark) { nav button.active { color: #0d1f14; } }
 
 .add-row { display: flex; gap: 8px; margin-bottom: 12px; }
 .chips { display: flex; flex-wrap: wrap; gap: 8px; margin: -4px 0 12px; }
@@ -116,3 +119,10 @@ nav button.active { color: var(--green); font-weight: 700; }
 
 .write { font-size: 22px; padding: 0 12px; border-radius: 10px; background: var(--green-soft); }
 .writepad { min-height: 50vh; font-size: 24px; line-height: 1.6; resize: none; }
+
+.toggle { display: flex; background: var(--card); border: 1px solid var(--line); border-radius: 10px; padding: 3px; margin-bottom: 12px; }
+.toggle button { flex: 1; padding: 8px; border-radius: 8px; font-size: 15px; color: var(--muted); }
+.toggle button.active { background: var(--green); color: #fff; font-weight: 600; }
+@media (prefers-color-scheme: dark) { .toggle button.active { color: #0d1f14; } }
+.cat-head { list-style: none; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--green); margin: 16px 4px 6px; }
+.cat-head:first-child { margin-top: 4px; }
