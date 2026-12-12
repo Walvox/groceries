@@ -176,3 +176,19 @@ nav button.active { color: #fff; background: var(--green); font-weight: 700; }
 #plan-shop { margin-top: 12px; }
 #sheet h3 { font-size: 16px; }
 nav button { font-size: 12px; }
+
+.week { display: grid; grid-template-columns: repeat(7, 1fr); gap: 4px; }
+.week-cell { background: var(--card); border: 1px solid var(--line); border-radius: 10px; min-height: 150px; padding: 4px 3px; display: flex; flex-direction: column; gap: 4px; text-align: left; overflow: hidden; }
+.week-cell.today { border: 2px solid var(--green); }
+.week-cell.past, .month-cell.past { background: var(--bg); }
+.week-head { display: flex; flex-direction: column; align-items: center; margin-bottom: 2px; }
+.week-dow { font-size: 12px; font-weight: 700; color: var(--muted); }
+.week-cell.today .week-dow { color: var(--green); }
+.week-num { font-size: 18px; font-weight: 700; }
+.week-meal { font-size: 11px; line-height: 1.25; background: var(--green-soft); border-radius: 6px; padding: 3px 3px; hyphens: auto; -webkit-hyphens: auto; overflow-wrap: break-word; }
+.week-meal.is-recipe { border-left: 3px solid var(--green); }
+.week-add { margin-top: auto; text-align: center; font-size: 13px; color: var(--muted); border: 1px dashed var(--field-border); border-radius: 6px; padding: 3px 0; }
+
+.small-toggle { max-width: 240px; margin: 6px auto 4px; }
+.small-toggle button { padding: 6px; font-size: 14px; }
+.day.past { background: var(--bg); }

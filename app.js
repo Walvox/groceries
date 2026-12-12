@@ -740,25 +740,35 @@ const weekStart = (d) => addDays(d, -d.getDay()); // weeks start on Sunday
 const todayYmd = () => ymd(new Date());
 
 let planView = localStorage.getItem("planView") || "week";
-let planAnchor = new Date(); // any day inside the week or month being shown
+const startOfToday = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
+// Week view: the first of the 7 days shown (starts at today). Month view: any day in the month.
+let planAnchor = startOfToday();
+
+// Week view style: "calendar" (7 columns) or "list" (one row per day). Remembered per phone.
+let weekStyle = localStorage.getItem("weekStyle") || "calendar";
+document.querySelectorAll("#week-style button").forEach((b) => {
+  b.onclick = () => { weekStyle = b.dataset.style; localStorage.setItem("weekStyle", weekStyle); syncPlanToggle(); renderPlan(); };
+});
 
 function syncPlanToggle() {
+  document.querySelectorAll("#week-style button").forEach((b) => b.classList.toggle("active", b.dataset.style === weekStyle));
+  $("week-style").hidden = planView !== "week";
   document.querySelectorAll("#plan-view-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.view === planView));
   $("plan-shop").textContent = planView === "week" ? "Shop for this week" : "Shop for this month";
   $("plan-cal").hidden = planView === "history";
   $("plan-history").hidden = planView !== "history";
 }
 document.querySelectorAll("#plan-view-toggle button").forEach((b) => {
-  b.onclick = () => { planView = b.dataset.view; localStorage.setItem("planView", planView); syncPlanToggle(); renderPlan(); };
+  b.onclick = () => { planView = b.dataset.view; planAnchor = startOfToday(); localStorage.setItem("planView", planView); syncPlanToggle(); renderPlan(); };
 });
 syncPlanToggle();
 $("plan-prev").onclick = () => { planAnchor = planView === "week" ? addDays(planAnchor, -7) : new Date(planAnchor.getFullYear(), planAnchor.getMonth() - 1, 1); renderPlan(); };
 $("plan-next").onclick = () => { planAnchor = planView === "week" ? addDays(planAnchor, 7) : new Date(planAnchor.getFullYear(), planAnchor.getMonth() + 1, 1); renderPlan(); };
-$("plan-today").onclick = () => { planAnchor = new Date(); renderPlan(); };
+$("plan-today").onclick = () => { planAnchor = startOfToday(); renderPlan(); };
 
 // The dates currently on screen, as [first, last] YYYY-MM-DD strings.
 function planRange() {
-  if (planView === "week") { const s = weekStart(planAnchor); return [ymd(s), ymd(addDays(s, 6))]; }
+  if (planView === "week") { const s = planAnchor; return [ymd(s), ymd(addDays(s, 6))]; }
   const first = new Date(planAnchor.getFullYear(), planAnchor.getMonth(), 1);
   const last = new Date(planAnchor.getFullYear(), planAnchor.getMonth() + 1, 0);
   return [ymd(first), ymd(last)];
@@ -817,25 +827,47 @@ function renderPlan() {
   if (planView === "history") { renderHistory(); return; }
   const body = $("plan-body");
   const fmt = (d, o) => d.toLocaleDateString(undefined, o);
-  if (planView === "week") {
-    const s = weekStart(planAnchor);
+  if (planView === "week" && weekStyle === "list") {
+    const s = planAnchor;
     $("plan-label").textContent = `${fmt(s, { month: "short", day: "numeric" })} – ${fmt(addDays(s, 6), { month: "short", day: "numeric" })}`;
     const days = [];
     for (let i = 0; i < 7; i++) {
-      const d = addDays(s, i), key = ymd(d);
-      const row = el("div", "day" + (key === todayYmd() ? " today" : ""));
+      const d = addDays(s, i), k = ymd(d);
+      const past = k < todayYmd();
+      const row = el("div", "day" + (k === todayYmd() ? " today" : "") + (past ? " past" : ""));
       const head = el("div", "day-head");
-      head.append(el("span", "day-name", fmt(d, { weekday: "long" })), el("span", "muted small", fmt(d, { month: "short", day: "numeric" })));
+      head.append(el("span", "day-name", k === todayYmd() ? "Today" : fmt(d, { weekday: "long" })), el("span", "muted small", fmt(d, { month: "short", day: "numeric" })));
       const meals = el("div", "day-meals");
-      for (const m of mealsOn(key)) meals.append(mealChip(m));
-      const add = el("button", "meal-add", "+ Add meal");
-      add.setAttribute("aria-label", `Add a meal on ${fmt(d, { weekday: "long", month: "long", day: "numeric" })}`);
-      add.onclick = () => addMealSheet(key);
-      meals.append(add);
+      for (const m of mealsOn(k)) meals.append(mealChip(m));
+      if (!past) {
+        const add = el("button", "meal-add", "+ Add meal");
+        add.setAttribute("aria-label", `Add a meal on ${fmt(d, { weekday: "long", month: "long", day: "numeric" })}`);
+        add.onclick = () => addMealSheet(k);
+        meals.append(add);
+      }
       row.append(head, meals);
       days.push(row);
     }
     body.replaceChildren(...days);
+  } else if (planView === "week") {
+    const s = planAnchor;
+    $("plan-label").textContent = `${fmt(s, { month: "short", day: "numeric" })} – ${fmt(addDays(s, 6), { month: "short", day: "numeric" })}`;
+    const grid = el("div", "week");
+    for (let i = 0; i < 7; i++) {
+      const d = addDays(s, i), k = ymd(d);
+      const past = k < todayYmd();
+      const cell = el("button", "week-cell" + (k === todayYmd() ? " today" : "") + (past ? " past" : ""));
+      const head = el("span", "week-head");
+      head.append(el("span", "week-dow", k === todayYmd() ? "Today" : fmt(d, { weekday: "short" })), el("span", "week-num", String(d.getDate())));
+      cell.append(head);
+      const meals = mealsOn(k);
+      for (const m of meals) cell.append(el("span", "week-meal" + (m.recipeId ? " is-recipe" : ""), mealTitle(m)));
+      if (!past) cell.append(el("span", "week-add", "+"));
+      cell.setAttribute("aria-label", `${fmt(d, { weekday: "long", month: "long", day: "numeric" })}, ${meals.length} meal${meals.length === 1 ? "" : "s"}`);
+      cell.onclick = () => (meals.length || past ? daySheet(k) : addMealSheet(k));
+      grid.append(cell);
+    }
+    body.replaceChildren(grid);
   } else {
     const first = new Date(planAnchor.getFullYear(), planAnchor.getMonth(), 1);
     $("plan-label").textContent = fmt(first, { month: "long", year: "numeric" });
@@ -846,7 +878,7 @@ function renderPlan() {
     const end = addDays(weekStart(lastDay), 6);
     for (let d = start; d <= end; d = addDays(d, 1)) {
       const key = ymd(d);
-      const cell = el("button", "month-cell" + (d.getMonth() !== first.getMonth() ? " other" : "") + (key === todayYmd() ? " today" : ""));
+      const cell = el("button", "month-cell" + (d.getMonth() !== first.getMonth() ? " other" : "") + (key === todayYmd() ? " today" : "") + (key < todayYmd() ? " past" : ""));
       const meals = mealsOn(key);
       cell.append(el("span", "month-num", String(d.getDate())));
       for (const m of meals.slice(0, 2)) cell.append(el("span", "month-meal", mealTitle(m)));
@@ -864,9 +896,13 @@ function daySheet(date) {
   const d = fromYmd(date);
   const list = el("div", "day-meals");
   for (const m of mealsOn(date)) list.append(mealChip(m));
-  const add = el("button", "primary wide", "+ Add meal");
-  add.onclick = () => addMealSheet(date);
-  openSheet([el("h2", "", d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })), list, add]);
+  const parts = [el("h2", "", d.toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" })), list];
+  if (date >= todayYmd()) {
+    const add = el("button", "primary wide", "+ Add meal");
+    add.onclick = () => addMealSheet(date);
+    parts.push(add);
+  } else if (!mealsOn(date).length) parts.push(el("p", "muted", "Nothing was planned this day."));
+  openSheet(parts);
 }
 
 // Pick a recipe or type a meal for a date.
