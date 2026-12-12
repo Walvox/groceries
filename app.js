@@ -134,6 +134,24 @@ async function addToList(name, qty = 1) {
   }
 }
 
+// Add straight to Saved: not on the list, not bought, no counts.
+$("save-form").onsubmit = async (e) => {
+  e.preventDefault();
+  const names = $("save-input").value.split(/[,\n]/).map((x) => cap(clean(parseQty(x).name || ""))).filter(Boolean);
+  $("save-input").value = "";
+  const added = [], had = [];
+  for (const name of names) {
+    if (findItem(name)) { had.push(name); continue; }
+    await addDoc(collection(db, "items"), {
+      name, key: key(name), qty: 1, onList: false, addedAt: null, category: guessCategory(name),
+      lastBought: null, timesBought: 0, timesAdded: 0,
+    });
+    added.push(name);
+  }
+  if (added.length) toast(`Saved ${added.join(", ")}`);
+  else if (had.length) toast(`Already saved: ${had.join(", ")}`);
+};
+
 $("add-form").onsubmit = (e) => {
   e.preventDefault();
   const v = $("add-input").value;
