@@ -12,7 +12,8 @@ import {
   initializeFirestore, persistentLocalCache, persistentMultipleTabManager,
   collection, doc, onSnapshot, addDoc, updateDoc, deleteDoc, serverTimestamp, increment,
 } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-firestore.js";
-import { firebaseConfig } from "./config.js";
+import { firebaseConfig, recaptchaSiteKey } from "./config.js";
+const SDK = "https://www.gstatic.com/firebasejs/13.4.0/";
 
 const fb = initializeApp(firebaseConfig);
 const auth = getAuth(fb);
@@ -77,23 +78,27 @@ document.querySelectorAll("nav button").forEach((b) => {
 
 // ---------- Item helpers ----------
 const clean = (s) => s.trim().replace(/\s+/g, " ");
+// First letter always a capital: "milk" shows as "Milk".
+const cap = (s) => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s);
 const key = (s) => clean(s).toLowerCase();
 const findItem = (name) => items.find((i) => i.key === key(name));
 
 // Put an item on the list (creating it in Saved if it's new).
 async function addToList(name, qty = 1) {
-  name = clean(name);
+  name = cap(clean(name));
   if (!name) return;
   const existing = findItem(name);
   if (!existing) {
     await addDoc(collection(db, "items"), {
       name, key: key(name), qty, onList: true, addedAt: serverTimestamp(), category: guessCategory(name),
-      lastBought: null, timesBought: 0,
+      lastBought: null, timesBought: 0, timesAdded: 1,
     });
   } else if (existing.onList) {
     await updateDoc(doc(db, "items", existing.id), { qty: increment(qty) });
   } else {
-    await updateDoc(doc(db, "items", existing.id), { onList: true, qty, addedAt: serverTimestamp() });
+    await updateDoc(doc(db, "items", existing.id), {
+      onList: true, qty, addedAt: serverTimestamp(), timesAdded: increment(1),
+    });
   }
 }
 
@@ -120,14 +125,26 @@ $("write-btn").onclick = () => {
   const pad = el("textarea", "writepad");
   pad.placeholder = "Write one item per line\n\nmilk\n2 eggs\nbread";
   pad.autocapitalize = "sentences";
+  // Pen first: inputMode "none" keeps the on-screen keyboard hidden.
+  // The Keyboard button switches it back on for typing.
+  let keyboardOn = localStorage.getItem("padKeyboard") === "1";
+  const kb = el("button", "wide icon-text");
+  const setKb = (on) => {
+    keyboardOn = on;
+    localStorage.setItem("padKeyboard", on ? "1" : "0");
+    pad.inputMode = on ? "text" : "none";
+    kb.textContent = on ? "✍️ Switch to pen only" : "⌨️ Show keyboard";
+    kb.setAttribute("aria-pressed", String(on));
+  };
+  setKb(keyboardOn);
+  kb.onclick = () => { setKb(!keyboardOn); pad.blur(); pad.focus(); };
   const add = el("button", "primary wide", "Add to list");
   add.onclick = () => {
     const n = addMany(pad.value);
     closeSheet();
     if (n) toast(`Added ${n} item${n === 1 ? "" : "s"}`);
   };
-  openSheet([el("h2", "", "Write a list"), pad, add]);
-  setTimeout(() => pad.focus(), 50);
+  openSheet([el("h2", "", "Write a list"), pad, add, kb]);
 };
 
 function parseQty(text) {
@@ -172,7 +189,7 @@ function renderSuggest() {
     .sort((a, b) => score(a) - score(b));
   const picks = [...saved, ...common].slice(0, 6);
   box.replaceChildren(...picks.map((name) => {
-    const b = el("button", "chip", name);
+    const b = el("button", "chip", cap(name));
     b.type = "button";
     // Keep the keyboard open when tapping a suggestion.
     b.onpointerdown = (e) => e.preventDefault();
@@ -258,7 +275,7 @@ function listRow(item) {
   const check = el("button", "check"); check.setAttribute("aria-label", "Bought it");
   check.onclick = () => { li.classList.add("done"); setTimeout(() => boughtIt(item), 180); };
   const name = el("button", "name");
-  name.append(el("span", "", item.name));
+  name.append(el("span", "", cap(item.name)));
   name.append(el("small", "muted", addedText(item)));
   name.onclick = () => editItemSheet(item);
   const minus = el("button", "qtybtn", "−"); minus.onclick = () => setQty(item, item.qty - 1);
@@ -289,15 +306,27 @@ function renderList() {
 
 // ---------- Render: saved ----------
 $("saved-search").oninput = () => renderSaved();
+
+// Saved sort: A–Z (default) or most often added to the list. Remembered on each phone.
+let savedSort = localStorage.getItem("savedSort") || "az";
+function syncSortToggle() {
+  document.querySelectorAll("#sort-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.sort === savedSort));
+}
+document.querySelectorAll("#sort-toggle button").forEach((b) => {
+  b.onclick = () => { savedSort = b.dataset.sort; localStorage.setItem("savedSort", savedSort); syncSortToggle(); renderSaved(); };
+});
+syncSortToggle();
 function renderSaved() {
   const q = key($("saved-search").value);
+  const added = (i) => i.timesAdded ?? i.timesBought ?? 0;
   const list = items.filter((i) => !q || i.key.includes(q))
-    .sort((a, b) => a.key.localeCompare(b.key));
+    .sort((a, b) => (savedSort === "most" ? added(b) - added(a) : 0) || a.key.localeCompare(b.key));
   $("saved").replaceChildren(...list.map((item) => {
     const li = el("li", "row" + (item.onList ? " onlist" : ""));
     const main = el("button", "name");
-    main.append(el("span", "", item.name));
-    main.append(el("small", "muted", item.onList ? "On the list" : lastBoughtText(item)));
+    main.append(el("span", "", cap(item.name)));
+    const timesNote = savedSort === "most" && added(item) ? ` · added ${added(item)}×` : "";
+    main.append(el("small", "muted", (item.onList ? "On the list" : lastBoughtText(item)) + timesNote));
     main.onclick = () => {
       if (item.onList) { toast(`${item.name} is already on the list`); return; }
       addToList(item.name, 1);
@@ -337,7 +366,7 @@ function editItemSheet(item) {
   const qty = input(String(item.qty ?? 1), "number"); qty.min = 1; qty.inputMode = "numeric";
   const save = el("button", "primary wide", "Save");
   save.onclick = async () => {
-    const n = clean(name.value);
+    const n = cap(clean(name.value));
     if (!n) return;
     const other = findItem(n);
     if (other && other.id !== item.id) { toast(`You already have "${other.name}"`); return; }
@@ -380,6 +409,79 @@ function renderRecipes() {
 }
 $("new-recipe-btn").onclick = () => editRecipe(null);
 
+// ---------- Recipe from a photo (Gemini, via Firebase AI Logic) ----------
+$("photo-recipe-btn").onclick = () => $("photo-input").click();
+$("photo-input").onchange = async (e) => {
+  const file = e.target.files?.[0];
+  e.target.value = "";
+  if (!file) return;
+  openSheet([el("h2", "", "Reading the recipe…"), el("p", "muted", "This usually takes 5 to 15 seconds.")]);
+  try {
+    const recipe = await readRecipePhoto(file);
+    if (!recipe.ingredients?.length) throw new Error("No ingredients found in that photo.");
+    editRecipe(null, recipe);
+  } catch (err) {
+    console.error(err);
+    openSheet([
+      el("h2", "", "Couldn't read that photo"),
+      el("p", "muted", "Try again with the whole recipe in frame and good light. " + (err.message || "")),
+    ]);
+  }
+};
+
+let aiModel;
+async function getRecipeModel() {
+  if (aiModel) return aiModel;
+  const [{ initializeAppCheck, ReCaptchaEnterpriseProvider }, { getAI, getGenerativeModel, GoogleAIBackend, Schema }] =
+    await Promise.all([import(SDK + "firebase-app-check.js"), import(SDK + "firebase-ai.js")]);
+  // Proves to Google that requests come from this app, not a bot.
+  initializeAppCheck(fb, { provider: new ReCaptchaEnterpriseProvider(recaptchaSiteKey), isTokenAutoRefreshEnabled: true });
+  const ai = getAI(fb, { backend: new GoogleAIBackend() });
+  aiModel = getGenerativeModel(ai, {
+    model: "gemini-4-hydrogen",
+    generationConfig: {
+      responseMimeType: "application/json",
+      responseSchema: Schema.object({
+        properties: {
+          name: Schema.string(),
+          ingredients: Schema.array({
+            items: Schema.object({
+              properties: { name: Schema.string(), note: Schema.string() },
+              optionalProperties: ["note"],
+            }),
+          }),
+          steps: Schema.string(),
+        },
+        optionalProperties: ["steps"],
+      }),
+    },
+  });
+  return aiModel;
+}
+
+async function readRecipePhoto(file) {
+  const model = await getRecipeModel();
+  const data = await shrinkImage(file);
+  const prompt =
+    "This is a photo of a recipe. Read it and return the recipe. " +
+    "For each ingredient, 'name' is what you'd write on a grocery list: short, capitalized, no amounts " +
+    "(for example 'Flour', 'Chicken breast', 'Garlic'). Put the amount and any prep in 'note' " +
+    "(for example '2 cups', '1 lb, diced'). Leave out water. " +
+    "'steps' is the method as numbered lines. If there's no title, make a short one.";
+  const result = await model.generateContent([prompt, { inlineData: { mimeType: "image/jpeg", data } }]);
+  return JSON.parse(result.response.text());
+}
+
+// Phone photos are huge; shrink to keep it quick. Returns base64 JPEG.
+async function shrinkImage(file, max = 1600) {
+  const bmp = await createImageBitmap(file);
+  const scale = Math.min(1, max / Math.max(bmp.width, bmp.height));
+  const c = document.createElement("canvas");
+  c.width = Math.round(bmp.width * scale); c.height = Math.round(bmp.height * scale);
+  c.getContext("2d").drawImage(bmp, 0, 0, c.width, c.height);
+  return c.toDataURL("image/jpeg", 0.85).split(",")[1];
+}
+
 function viewRecipe(r) {
   const checks = [];
   const ul = el("ul", "ingredients");
@@ -388,7 +490,7 @@ function viewRecipe(r) {
     const lab = el("label");
     const cb = input("", "checkbox"); cb.checked = true;
     checks.push([cb, ing]);
-    lab.append(cb, el("span", "", ing.name));
+    lab.append(cb, el("span", "", cap(ing.name)));
     if (ing.note) lab.append(el("small", "muted", " " + ing.note));
     li.append(lab); ul.append(li);
   }
@@ -416,12 +518,14 @@ function viewRecipe(r) {
   ]);
 }
 
-function editRecipe(r) {
-  const name = input(r?.name || "");
+// r = saved recipe being edited; draft = a new recipe filled in for you (e.g. from a photo).
+function editRecipe(r, draft) {
+  const src = r || draft;
+  const name = input(src?.name || "");
   const ings = el("textarea"); ings.rows = 8;
-  ings.value = (r?.ingredients || []).map((i) => (i.note ? `${i.name} - ${i.note}` : i.name)).join("\n");
+  ings.value = (src?.ingredients || []).map((i) => (i.note ? `${i.name} - ${i.note}` : i.name)).join("\n");
   ings.placeholder = "One per line, e.g.\nChicken breast - 2 lbs\nRice\nOnion - 1 large";
-  const steps = el("textarea"); steps.rows = 8; steps.value = r?.steps || "";
+  const steps = el("textarea"); steps.rows = 8; steps.value = src?.steps || "";
   steps.placeholder = "How to make it (optional)";
   const save = el("button", "primary wide", "Save recipe");
   save.onclick = async () => {
@@ -430,12 +534,16 @@ function editRecipe(r) {
       ingredients: ings.value.split("\n").map(parseIngredient).filter(Boolean),
       steps: steps.value.trim(),
     };
-    if (r) await updateDoc(doc(db, "recipes", r.id), data);
-    else await addDoc(collection(db, "recipes"), { ...data, createdAt: serverTimestamp() });
-    closeSheet();
+    if (r) { await updateDoc(doc(db, "recipes", r.id), data); closeSheet(); }
+    else {
+      const ref = await addDoc(collection(db, "recipes"), { ...data, createdAt: serverTimestamp() });
+      // Go straight to the recipe so you can add its ingredients to the list.
+      if (draft) viewRecipe({ id: ref.id, ...data }); else closeSheet();
+    }
   };
   const parts = [
-    el("h2", "", r ? "Edit recipe" : "New recipe"),
+    el("h2", "", r ? "Edit recipe" : draft ? "Check the recipe" : "New recipe"),
+    ...(draft ? [el("p", "muted small", "Read from your photo. Fix anything that looks off, then save.")] : []),
     label("Name", name),
     label("Ingredients", ings),
     el("p", "muted small", "Anything after a dash ( - ) is just a note, so only the part before it goes on the shopping list."),

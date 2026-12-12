@@ -47,6 +47,10 @@
       <!-- SAVED TAB -->
       <div id="tab-saved" class="tab" hidden>
         <input id="saved-search" type="search" placeholder="Search saved items…">
+        <div id="sort-toggle" class="toggle" style="margin-top:8px">
+          <button data-sort="az">A–Z</button>
+          <button data-sort="most">Most added</button>
+        </div>
         <p class="muted small">Tap an item to put it on the list.</p>
         <ul id="saved" class="rows"></ul>
         <p id="saved-empty" class="empty" hidden>Items you add to the list are saved here automatically.</p>
@@ -55,6 +59,11 @@
       <!-- RECIPES TAB -->
       <div id="tab-recipes" class="tab" hidden>
         <button id="new-recipe-btn" class="primary wide">+ New recipe</button>
+        <button id="photo-recipe-btn" class="wide icon-text" hidden>
+          <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 7h3l2-3h6l2 3h3a1 1 0 0 1 1 1v11a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V8a1 1 0 0 1 1-1z"/><circle cx="12" cy="13" r="4"/></svg>
+          Recipe from a photo
+        </button>
+        <input id="photo-input" type="file" accept="image/*" hidden>
         <ul id="recipes" class="rows"></ul>
         <p id="recipes-empty" class="empty" hidden>No recipes yet.</p>
       </div>

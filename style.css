@@ -130,3 +130,6 @@ nav button.active { color: #fff; background: var(--green); font-weight: 700; }
 @media (prefers-color-scheme: dark) { .toggle button.active { color: #0d1f14; } }
 .cat-head { list-style: none; font-size: 14px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; color: var(--green); margin: 16px 4px 6px; }
 .cat-head:first-child { margin-top: 4px; }
+
+.icon-text { display: flex; align-items: center; justify-content: center; gap: 8px; }
+#recipes { margin-top: 12px; }

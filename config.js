@@ -9,3 +9,6 @@ export const firebaseConfig = {
   messagingSenderId: "237176287043",
   appId: "1:237176287043:web:bbe4ddd98e1aec2b1f49f6",
 };
+
+// reCAPTCHA site key (public by design) used for Firebase App Check.
+export const recaptchaSiteKey = "6Ld_PEYuAAAAAAjObzpE3A7b0HlKu2glXtl4L18B";
