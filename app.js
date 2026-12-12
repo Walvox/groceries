@@ -68,13 +68,35 @@ function listen() {
 
 // ---------- Tabs ----------
 const titles = { list: "Shopping list", saved: "Saved items", recipes: "Recipes" };
+let currentTab = "list";
+function showTab(tab) {
+  currentTab = tab;
+  document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x.dataset.tab === tab));
+  for (const t of ["list", "saved", "recipes"]) $("tab-" + t).hidden = t !== tab;
+  $("title").textContent = titles[tab];
+}
 document.querySelectorAll("nav button").forEach((b) => {
   b.onclick = () => {
-    document.querySelectorAll("nav button").forEach((x) => x.classList.toggle("active", x === b));
-    for (const t of ["list", "saved", "recipes"]) $("tab-" + t).hidden = t !== b.dataset.tab;
-    $("title").textContent = titles[b.dataset.tab];
+    if (b.dataset.tab === currentTab) return;
+    // Leaving the List adds one "back" step, so the phone's back gesture
+    // returns to the List instead of leaving the app.
+    if (currentTab === "list") history.pushState({ tab: b.dataset.tab }, "");
+    else history.replaceState({ tab: b.dataset.tab }, "");
+    showTab(b.dataset.tab);
   };
 });
+
+// ---------- Back gesture ----------
+// Back closes an open pop-up first, then returns to the List, then leaves the app.
+history.replaceState({ tab: "list" }, "");
+let ignoreNextPop = false;
+window.addEventListener("popstate", () => {
+  if (ignoreNextPop) { ignoreNextPop = false; return; }
+  if (!$("sheet").hidden) { hideSheet(); return; }
+  if (currentTab !== "list") showTab("list");
+});
+// If the phone restores a frozen copy of the page, reload it so it's never blank.
+window.addEventListener("pageshow", (e) => { if (e.persisted) location.reload(); });
 
 // ---------- Item helpers ----------
 const clean = (s) => s.trim().replace(/\s+/g, " ");
@@ -694,10 +716,18 @@ function openSheet(children) {
   const s = $("sheet");
   const close = el("button", "icon close", "✕"); close.setAttribute("aria-label", "Close");
   close.onclick = closeSheet;
+  // One "back" step per pop-up, so the back gesture closes it.
+  if (s.hidden) history.pushState({ tab: currentTab, sheet: true }, "");
   s.replaceChildren(close, ...children);
   s.hidden = false; $("sheet-backdrop").hidden = false;
 }
-function closeSheet() { $("sheet").hidden = true; $("sheet-backdrop").hidden = true; }
+function hideSheet() { $("sheet").hidden = true; $("sheet-backdrop").hidden = true; }
+function closeSheet() {
+  if ($("sheet").hidden) return;
+  hideSheet();
+  // Remove the pop-up's "back" step without acting on it.
+  if (history.state?.sheet) { ignoreNextPop = true; history.back(); }
+}
 $("sheet-backdrop").onclick = closeSheet;
 
 let toastTimer;
