@@ -444,50 +444,72 @@ function renderRecipes() {
 $("new-recipe-btn").onclick = () => editRecipe(null);
 
 // ---------- Recipe from a photo (Gemini, via Firebase AI Logic) ----------
-// Photos are collected first (one at a time or several at once, e.g. one for
-// ingredients and one for steps), then read together as one recipe.
-let pendingPhotos = [];
-$("photo-recipe-btn").onclick = () => { pendingPhotos = []; $("photo-input").click(); };
-$("photo-input").onchange = (e) => {
-  const files = [...(e.target.files || [])];
-  e.target.value = "";
-  if (!files.length && !pendingPhotos.length) return;
-  pendingPhotos.push(...files);
-  showPhotoTray();
-};
+// Two separate slots, one for the ingredients and one for the steps. Each slot
+// can take a camera shot or a picture from the gallery. Each slot is read on its
+// own (in parallel), which is more reliable than one call with mixed pages.
+const photos = { ingredients: [], steps: [] };
+function pickPhoto(slot, camera) {
+  const inp = document.createElement("input");
+  inp.type = "file";
+  inp.accept = "image/*";
+  if (camera) inp.setAttribute("capture", "environment"); // opens the camera directly
+  else inp.multiple = true;
+  inp.onchange = () => {
+    photos[slot].push(...(inp.files || []));
+    showPhotoTray();
+  };
+  inp.click();
+}
+$("photo-recipe-btn").onclick = () => { photos.ingredients = []; photos.steps = []; showPhotoTray(); };
+
+function photoSlot(slot, title, hint) {
+  const box = el("div", "photo-slot");
+  box.append(el("h3", "", title), el("p", "muted small", hint));
+  if (photos[slot].length) {
+    const tray = el("div", "thumbs");
+    photos[slot].forEach((f, i) => {
+      const wrap = el("div", "thumb");
+      const img = el("img");
+      img.src = URL.createObjectURL(f);
+      img.alt = `${title} photo ${i + 1}`;
+      const rm = el("button", "thumb-x", "✕");
+      rm.setAttribute("aria-label", `Remove ${title.toLowerCase()} photo ${i + 1}`);
+      rm.onclick = () => { photos[slot].splice(i, 1); showPhotoTray(); };
+      wrap.append(img, rm);
+      tray.append(wrap);
+    });
+    box.append(tray);
+  }
+  const row = el("div", "photo-btns");
+  const cam = el("button", "", "📷 Take photo");
+  cam.onclick = () => pickPhoto(slot, true);
+  const gal = el("button", "", "🖼️ From gallery");
+  gal.onclick = () => pickPhoto(slot, false);
+  row.append(cam, gal);
+  box.append(row);
+  return box;
+}
 
 function showPhotoTray() {
-  const tray = el("div", "thumbs");
-  pendingPhotos.forEach((f, i) => {
-    const wrap = el("div", "thumb");
-    const img = el("img");
-    img.src = URL.createObjectURL(f);
-    img.alt = `Photo ${i + 1}`;
-    const rm = el("button", "thumb-x", "✕");
-    rm.setAttribute("aria-label", `Remove photo ${i + 1}`);
-    rm.onclick = () => { pendingPhotos.splice(i, 1); pendingPhotos.length ? showPhotoTray() : closeSheet(); };
-    wrap.append(img, rm);
-    tray.append(wrap);
-  });
-  const another = el("button", "wide", "+ Add another photo");
-  another.onclick = () => $("photo-input").click();
-  const go = el("button", "primary wide", pendingPhotos.length === 1 ? "Read recipe" : `Read recipe from ${pendingPhotos.length} photos`);
+  const n = photos.ingredients.length + photos.steps.length;
+  const go = el("button", "primary wide", "Read recipe");
+  go.disabled = n === 0;
   go.onclick = () => readPending();
   openSheet([
-    el("h2", "", "Recipe photos"),
-    el("p", "muted small", "Add every page, like one photo for the ingredients and one for the steps. Then tap Read recipe."),
-    tray, go, another,
+    el("h2", "", "Recipe from photos"),
+    photoSlot("ingredients", "Ingredients", "A photo of the ingredient list."),
+    photoSlot("steps", "Steps", "Optional. A photo of the directions."),
+    go,
   ]);
 }
 
 async function readPending() {
-  const files = pendingPhotos.slice();
   const progress = showProgress();
   try {
-    const recipe = await readRecipePhoto(files, progress.step);
+    const recipe = await readRecipePhotos(photos.ingredients.slice(), photos.steps.slice(), progress.step);
     progress.done();
-    if (!recipe.ingredients?.length) throw new Error("No ingredients found in those photos.");
-    pendingPhotos = [];
+    if (!recipe.ingredients?.length && !recipe.steps) throw new Error("Nothing readable found in those photos.");
+    photos.ingredients = []; photos.steps = [];
     editRecipe(null, recipe);
   } catch (err) {
     console.error(err);
@@ -496,7 +518,7 @@ async function readPending() {
     retry.onclick = () => showPhotoTray();
     openSheet([
       el("h2", "", "Couldn't read the recipe"),
-      el("p", "muted", "Try again with each page fully in frame and good light. " + (err.message || "")),
+      el("p", "muted", "Try again with the page fully in frame and good light. " + (err.message || "")),
       retry,
     ]);
   }
@@ -561,24 +583,33 @@ function showProgress() {
   };
 }
 
-async function readRecipePhoto(files, step = () => {}) {
-  const images = await Promise.all(files.map((f) => shrinkImage(f, files.length > 2 ? 1280 : 1600)));
+async function readRecipePhotos(ingFiles, stepFiles, step = () => {}) {
+  const prep = (files) => Promise.all(files.map((f) => shrinkImage(f, 1600)));
+  const [ingImgs, stepImgs] = await Promise.all([prep(ingFiles), prep(stepFiles)]);
   step("prepared");
   const model = await getRecipeModel();
   step("reading");
-  const prompt =
-    (files.length > 1
-      ? `These ${files.length} photos are pages of ONE recipe (for example ingredients on one, steps on another). Combine them into a single recipe. `
-      : "This is a photo of a recipe. ") +
-    "Read it and return the recipe. " +
+  const ask = (text, imgs) =>
+    model.generateContent([text, ...imgs.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } }))])
+      .then((r) => JSON.parse(r.response.text()));
+  const ingPrompt =
+    "This photo shows the ingredients of a recipe (it may be one of several pages). Return the recipe's name and ingredients. " +
     "For each ingredient, 'name' is what you'd write on a grocery list: short, capitalized, no amounts " +
     "(for example 'Flour', 'Chicken breast', 'Garlic'). Put the amount and any prep in 'note' " +
-    "(for example '2 cups', '1 lb, diced'). Leave out water. " +
-    "'steps' is the method as numbered lines. If there's no title, make a short one.";
-  const result = await model.generateContent([
-    prompt, ...images.map((data) => ({ inlineData: { mimeType: "image/jpeg", data } })),
+    "(for example '2 cups', '1 lb, diced'). Leave out water. If there's no title, make a short one. " +
+    "If the photo also shows the steps, put them in 'steps' as numbered lines.";
+  const stepPrompt =
+    "This photo shows the directions of a recipe (it may be one of several pages). Put the method in 'steps' as numbered lines, " +
+    "in order. Return an empty ingredients list unless ingredients are clearly listed. Give the recipe's name if shown, otherwise a short one.";
+  const [ing, st] = await Promise.all([
+    ingImgs.length ? ask(ingPrompt, ingImgs) : null,
+    stepImgs.length ? ask(stepPrompt, stepImgs) : null,
   ]);
-  return JSON.parse(result.response.text());
+  return {
+    name: (ing && ing.name) || (st && st.name) || "Recipe",
+    ingredients: (ing ? ing.ingredients : st.ingredients) || [],
+    steps: (st && st.steps) || (ing && ing.steps) || "",
+  };
 }
 
 // Phone photos are huge; shrink to keep it quick. Returns base64 JPEG.

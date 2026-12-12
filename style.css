@@ -195,3 +195,7 @@ nav button { font-size: 12px; }
 
 button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
 #menu-btn { display: flex; align-items: center; }
+.photo-slot { border: 1px solid var(--field-border); border-radius: 12px; padding: 10px 12px; margin: 10px 0; }
+.photo-slot h3 { margin: 0 0 2px; font-size: 17px; }
+.photo-btns { display: flex; gap: 8px; margin-top: 8px; }
+.photo-btns button { flex: 1; }
