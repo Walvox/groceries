@@ -208,3 +208,6 @@ button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
 #clear-list { margin-top: 8px; }
 #save-form { margin-bottom: 8px; }
 #history-search { margin-bottom: 8px; }
+#meal-search { margin-bottom: 4px; }
+.add-missing { background: var(--green); color: #fff; border-radius: 999px; padding: 8px 14px; font-weight: 700; font-size: 14px; white-space: nowrap; }
+#tab-recipes #new-recipe-btn { margin-top: 12px; }

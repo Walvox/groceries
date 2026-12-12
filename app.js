@@ -72,12 +72,12 @@ function listen() {
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "plan"), (snap) => {
     plan = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderPlan();
+    renderPlan(); renderRecipes();
   }, onErr));
 }
 
 // ---------- Tabs ----------
-const titles = { list: "Shopping list", saved: "Saved items", recipes: "Recipes", plan: "Meal plan" };
+const titles = { list: "Shopping list", saved: "Saved items", recipes: "Meals", plan: "Meal plan" };
 let currentTab = "list";
 function showTab(tab) {
   currentTab = tab;
@@ -490,20 +490,61 @@ function editItemSheet(item) {
 }
 
 // ---------- Recipes ----------
+// ---------- Meals tab ----------
+// Every meal you have a recipe for or have planned, most picked first.
+// Recipes show what you're missing and add it to the list in one tap.
+const groupKey = (m) => (m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || ""));
+function mealGroups() {
+  const groups = new Map();
+  for (const r of recipes) groups.set("r:" + r.id, { key: "r:" + r.id, title: r.name, recipeId: r.id, count: 0, last: "" });
+  for (const m of plan) {
+    if (m.recipeId && !recipeById(m.recipeId)) continue;
+    const k = groupKey(m);
+    if (!groups.has(k)) groups.set(k, { key: k, title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
+    const g = groups.get(k);
+    g.count++;
+    if (m.date > g.last) g.last = m.date;
+  }
+  return [...groups.values()];
+}
+const missingFor = (r) => (r.ingredients || []).filter((i) => stockOf(i.name) === "need");
+async function addMissing(r) {
+  const miss = missingFor(r);
+  for (const ing of miss) await addToList(ing.name, 1);
+  toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? "" : "s"} for ${r.name}` : `You have everything for ${r.name}`);
+}
+$("meal-search").oninput = () => renderRecipes();
 function renderRecipes() {
-  const list = [...recipes].sort((a, b) => a.name.localeCompare(b.name));
-  $("recipes").replaceChildren(...list.map((r) => {
-    const li = el("li", "row");
+  const q = key($("meal-search").value || "");
+  const list = mealGroups().filter((g) => !q || key(g.title).includes(q))
+    .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
+  $("recipes").replaceChildren(...list.map((g) => {
+    const r = g.recipeId ? recipeById(g.recipeId) : null;
+    const li = el("li", "row meal-row");
     const b = el("button", "name");
-    b.append(el("span", "", r.name));
-    const ings = r.ingredients || [];
-    const have = ings.filter((i) => stockOf(i.name) === "have").length;
-    b.append(el("small", "muted", `${ings.length} ingredients · you have ${have}`));
-    b.onclick = () => viewRecipe(r);
+    b.append(el("span", "", g.title));
+    const picked = g.count ? `Picked ${g.count}×` : "Not picked yet";
+    let info;
+    if (r) {
+      const ings = r.ingredients || [];
+      const need = missingFor(r).length;
+      const listed = ings.filter((i) => stockOf(i.name) === "list").length;
+      info = !ings.length ? "No ingredients" : need ? `Need ${need} of ${ings.length}` : listed ? "Rest is on the list" : "You have everything";
+    } else info = "No recipe";
+    b.append(el("small", "muted", `${picked} · ${info}`));
+    b.onclick = () => (r ? viewRecipe(r) : planAgainSheet(g));
     li.append(b);
+    if (r && missingFor(r).length) {
+      const add = el("button", "add-missing", "+ List");
+      add.setAttribute("aria-label", `Add the ${missingFor(r).length} missing ingredients for ${g.title} to the list`);
+      add.onclick = () => addMissing(r);
+      li.append(add);
+    }
     return li;
   }));
-  $("recipes-empty").hidden = list.length > 0;
+  const empty = $("recipes-empty");
+  empty.hidden = list.length > 0;
+  empty.textContent = q ? `No meals match "${$("meal-search").value}".` : "No meals yet. Add a recipe, or plan a meal in the Plan tab.";
 }
 $("new-recipe-btn").onclick = () => editRecipe(null);
 
@@ -764,10 +805,13 @@ function viewRecipe(r) {
   const steps = el("div", "steps", r.steps || "");
   const edit = el("button", "wide", "Edit recipe");
   edit.onclick = () => editRecipe(r);
+  const g = mealGroups().find((x) => x.key === "r:" + r.id) || { key: "r:" + r.id, title: r.name, recipeId: r.id, count: 0, last: "" };
+  const planBtn = el("button", "wide", g.count ? `Plan a day · picked ${g.count}×` : "Plan it for a day");
+  planBtn.onclick = () => planAgainSheet(g);
   openSheet([
     el("h2", "", r.name),
     summary,
-    ul, add,
+    ul, add, planBtn,
     ...(r.steps ? [el("h3", "", "Steps"), steps] : []),
     edit,
   ]);
@@ -834,6 +878,7 @@ const weekStart = (d) => addDays(d, -d.getDay()); // weeks start on Sunday
 const todayYmd = () => ymd(new Date());
 
 let planView = localStorage.getItem("planView") || "week";
+if (planView === "history") planView = "week"; // History now lives in the Meals tab
 const startOfToday = () => { const d = new Date(); return new Date(d.getFullYear(), d.getMonth(), d.getDate()); };
 // Week view: the first of the 7 days shown (starts at today). Month view: any day in the month.
 let planAnchor = startOfToday();
