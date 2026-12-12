@@ -539,7 +539,7 @@ function renderRecipes() {
       const need = missingFor(r).length;
       const listed = ings.filter((i) => stockOf(i.name) === "list").length;
       info = !ings.length ? "No ingredients" : need ? `Need ${need} of ${ings.length}` : listed ? "Rest is on the list" : "You have everything";
-    } else info = g.out ? "🍴 Out / delivery" : "No recipe";
+    } else info = g.out ? "🍴 Eating out" : "No recipe";
     b.append(el("small", "muted", `${picked} · ${info}`));
     b.onclick = () => (r ? viewRecipe(r) : planAgainSheet(g));
     li.append(b);
@@ -554,7 +554,7 @@ function renderRecipes() {
   const empty = $("recipes-empty");
   empty.hidden = list.length > 0;
   empty.textContent = q ? `No meals match "${$("meal-search").value}".`
-    : mealFilter === "out" ? "No out or delivery meals yet. In the Plan tab, add a meal and tap 🍴 Out / delivery."
+    : mealFilter === "out" ? "No eating-out meals yet. In the Plan tab, add a meal and tap 🍴 Eating out."
     : "No meals yet. Add a recipe, or plan a meal in the Plan tab.";
 }
 $("new-recipe-btn").onclick = () => editRecipe(null);
@@ -1012,10 +1012,10 @@ function planAgainSheet(g) {
   }
   if (!g.recipeId && ms.length) {
     // Switch every date of this meal between home and eating out.
-    const flip = el("button", "wide", g.out ? "🏠 Mark as a home meal" : "🍴 Mark as out / delivery");
+    const flip = el("button", "wide", g.out ? "🏠 Mark as a home meal" : "🍴 Mark as eating out");
     flip.onclick = async () => {
       await Promise.all(ms.map((m) => updateDoc(doc(db, "plan", m.id), { out: !g.out })));
-      toast(`${g.title}: ${g.out ? "home meal" : "out / delivery"}`);
+      toast(`${g.title}: ${g.out ? "home meal" : "eating out"}`);
       planAgainSheet({ ...g, out: !g.out });
     };
     parts.push(flip);
@@ -1125,7 +1125,7 @@ function addMealSheet(date) {
   const ul = el("ul", "rows");
   const typed = input(""); typed.placeholder = "e.g. Leftovers, Chipotle, Pizza"; typed.autocapitalize = "words";
   const addTyped = el("button", "wide", "🏠 Home meal");
-  const addOut = el("button", "wide", "🍴 Out / delivery");
+  const addOut = el("button", "wide", "🍴 Eating out");
   // Meals you've typed before, most recent first, for quick re-use.
   const seen = new Map(); // title -> most recent entry
   for (const m of plan.filter((m) => !m.recipeId && m.title).sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0)))
@@ -1365,7 +1365,7 @@ const tsDate = (t) => (t?.seconds ? ymd(new Date(t.seconds * 1000)) : "");
 const stamp = () => todayYmd();
 
 function exportMeals() {
-  const rows = [["Date", "Day", "Meal", "Out / delivery", "From recipe", "Ingredients"]];
+  const rows = [["Date", "Day", "Meal", "Eating out", "From recipe", "Ingredients"]];
   for (const m of [...plan].sort((a, b) => a.date.localeCompare(b.date))) {
     const r = m.recipeId ? recipeById(m.recipeId) : null;
     rows.push([m.date, fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long" }), mealTitle(m), isOut(m) ? "Yes" : "No", r ? "Yes" : "No",
