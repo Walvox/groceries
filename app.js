@@ -518,12 +518,12 @@ async function addMissing(r) {
   toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? "" : "s"} for ${r.name}` : `You have everything for ${r.name}`);
 }
 $("meal-search").oninput = () => renderRecipes();
-let mealFilter = localStorage.getItem("mealFilter") || "all";
+let mealFilter = localStorage.getItem("mealFilter2") || "home";
 function syncMealFilter() {
   document.querySelectorAll("#meal-filter button").forEach((b) => b.classList.toggle("active", b.dataset.f === mealFilter));
 }
 document.querySelectorAll("#meal-filter button").forEach((b) => {
-  b.onclick = () => { mealFilter = b.dataset.f; localStorage.setItem("mealFilter", mealFilter); syncMealFilter(); renderRecipes(); };
+  b.onclick = () => { mealFilter = b.dataset.f; localStorage.setItem("mealFilter2", mealFilter); syncMealFilter(); renderRecipes(); };
 });
 syncMealFilter();
 $("add-place-btn").onclick = () => {
