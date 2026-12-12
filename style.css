@@ -207,3 +207,4 @@ button:disabled { opacity: 1; color: var(--muted); cursor: not-allowed; }
 #plan-shop { margin: 0 0 10px; }
 #clear-list { margin-top: 8px; }
 #save-form { margin-bottom: 8px; }
+#history-search { margin-bottom: 8px; }

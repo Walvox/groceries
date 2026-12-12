@@ -875,7 +875,19 @@ function mealChip(m) {
 
 // History: every meal you've planned, most picked first.
 function renderHistory() {
-  const box = $("plan-history");
+  const outer = $("plan-history");
+  // The search box is created once and kept, so typing doesn't lose focus.
+  let search = $("history-search");
+  if (!search) {
+    search = input("", "search");
+    search.id = "history-search";
+    search.placeholder = "Search meals…";
+    search.setAttribute("aria-label", "Search meal history");
+    search.oninput = () => renderHistory();
+    outer.replaceChildren(search, el("div"));
+  }
+  const box = outer.lastChild;
+  const q = key(search.value || "");
   const groups = new Map(); // recipe id or typed name -> { title, recipeId, count, last }
   for (const m of plan) {
     const k = m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || "");
@@ -884,7 +896,9 @@ function renderHistory() {
     g.count++;
     if (m.date > g.last) g.last = m.date;
   }
-  const list = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last));
+  const list = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
+    .filter((g) => !q || key(g.title).includes(q));
+  if (!list.length && q) { box.replaceChildren(el("p", "empty", `No meals match "${search.value}".`)); return; }
   if (!list.length) { box.replaceChildren(el("p", "empty", "Nothing planned yet. Meals you plan will show up here, most picked first.")); return; }
   const today = todayYmd();
   const ul = el("ul", "rows");
