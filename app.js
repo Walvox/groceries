@@ -400,18 +400,19 @@ $("clear-list").onclick = () => {
 $("saved-search").oninput = () => renderSaved();
 
 // Saved sort: A–Z (default) or most often added to the list. Remembered on each phone.
-let savedSort = localStorage.getItem("savedSort") || "az";
+let savedSort = localStorage.getItem("savedSort2") || "most";
 function syncSortToggle() {
   document.querySelectorAll("#sort-toggle button").forEach((b) => b.classList.toggle("active", b.dataset.sort === savedSort));
 }
 document.querySelectorAll("#sort-toggle button").forEach((b) => {
-  b.onclick = () => { savedSort = b.dataset.sort; localStorage.setItem("savedSort", savedSort); syncSortToggle(); renderSaved(); };
+  b.onclick = () => { savedSort = b.dataset.sort; localStorage.setItem("savedSort2", savedSort); syncSortToggle(); renderSaved(); };
 });
 syncSortToggle();
 function renderSaved() {
   const q = key($("saved-search").value);
   const added = (i) => i.timesAdded ?? i.timesBought ?? 0;
-  const list = items.filter((i) => !q || i.key.includes(q))
+  // "Most added" shows only things you've actually bought (searching still finds everything).
+  const list = items.filter((i) => (q ? i.key.includes(q) : savedSort !== "most" || (i.timesBought || 0) > 0))
     .sort((a, b) => (savedSort === "most" ? added(b) - added(a) : 0) || a.key.localeCompare(b.key));
   $("saved").replaceChildren(...list.map((item) => {
     const li = el("li", "row" + (item.onList ? " onlist" : ""));
@@ -428,7 +429,11 @@ function renderSaved() {
     li.append(main, edit);
     return li;
   }));
-  $("saved-empty").hidden = items.length > 0;
+  const empty = $("saved-empty");
+  empty.hidden = list.length > 0;
+  empty.textContent = !items.length ? "Items you add to the list are saved here automatically."
+    : q ? `No saved items match "${$("saved-search").value}".`
+    : "Nothing bought yet. Items show up here once you check them off the list. Tap A–Z to see everything saved.";
 }
 
 function addedText(item) {
