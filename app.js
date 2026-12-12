@@ -68,6 +68,8 @@ function listen() {
   unsubs.push(onSnapshot(collection(db, "meta"), (snap) => {
     const d = snap.docs.find((x) => x.id === "sections");
     setSections(d?.data()?.list);
+    places = snap.docs.find((x) => x.id === "places")?.data()?.list || [];
+    renderRecipes();
     renderList(); renderSaved();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "plan"), (snap) => {
@@ -494,8 +496,10 @@ function editItemSheet(item) {
 // Every meal you have a recipe for or have planned, most picked first.
 // Recipes show what you're missing and add it to the list in one tap.
 const groupKey = (m) => (m.recipeId ? "r:" + m.recipeId : "t:" + key(m.title || ""));
+let places = []; // eating-out places saved without a date yet (meta/places)
 function mealGroups() {
   const groups = new Map();
+  for (const name of places) groups.set("t:" + key(name), { key: "t:" + key(name), title: name, recipeId: null, count: 0, last: "", out: true, saved: true });
   for (const r of recipes) groups.set("r:" + r.id, { key: "r:" + r.id, title: r.name, recipeId: r.id, count: 0, last: "" });
   for (const m of plan) {
     if (m.recipeId && !recipeById(m.recipeId)) continue;
@@ -503,7 +507,7 @@ function mealGroups() {
     if (!groups.has(k)) groups.set(k, { key: k, title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
     const g = groups.get(k);
     g.count++;
-    if (m.date >= g.last) { g.last = m.date; g.out = isOut(m); }
+    if (m.date >= g.last) { g.last = m.date; g.out = isOut(m) || (g.saved && !g.count); }
   }
   return [...groups.values()];
 }
@@ -522,7 +526,23 @@ document.querySelectorAll("#meal-filter button").forEach((b) => {
   b.onclick = () => { mealFilter = b.dataset.f; localStorage.setItem("mealFilter", mealFilter); syncMealFilter(); renderRecipes(); };
 });
 syncMealFilter();
+$("add-place-btn").onclick = () => {
+  const name = input(""); name.placeholder = "e.g. Chipotle, Pizza delivery"; name.autocapitalize = "words";
+  const save = el("button", "primary wide", "Add place");
+  save.onclick = async () => {
+    const n = cap(clean(name.value));
+    if (!n) return;
+    if (mealGroups().some((g) => key(g.title) === key(n))) { toast(`${n} is already in your meals`); return; }
+    await setDoc(doc(db, "meta", "places"), { list: [...places, n] });
+    closeSheet();
+    toast(`Added ${n}`);
+  };
+  openSheet([el("h2", "", "Add an eating-out place"), label("Name", name), save]);
+};
 function renderRecipes() {
+  // Recipe buttons only make sense for home cooking.
+  $("new-recipe-btn").hidden = $("photo-recipe-btn").hidden = mealFilter === "out";
+  $("add-place-btn").hidden = mealFilter === "home";
   const q = key($("meal-search").value || "");
   const list = mealGroups().filter((g) => !q || key(g.title).includes(q))
     .filter((g) => mealFilter === "all" || (mealFilter === "out") === !!g.out)
@@ -554,7 +574,7 @@ function renderRecipes() {
   const empty = $("recipes-empty");
   empty.hidden = list.length > 0;
   empty.textContent = q ? `No meals match "${$("meal-search").value}".`
-    : mealFilter === "out" ? "No eating-out meals yet. In the Plan tab, add a meal and tap 🍴 Eating out."
+    : mealFilter === "out" ? "No eating-out places yet. Tap + Add a place."
     : "No meals yet. Add a recipe, or plan a meal in the Plan tab.";
 }
 $("new-recipe-btn").onclick = () => editRecipe(null);
@@ -1009,6 +1029,14 @@ function planAgainSheet(g) {
     };
     li.append(x);
     ul.append(li);
+  }
+  if (g.saved && places.includes(g.title)) {
+    const rmPlace = el("button", "danger wide", "Remove this place");
+    rmPlace.onclick = async () => {
+      await setDoc(doc(db, "meta", "places"), { list: places.filter((x) => x !== g.title) });
+      closeSheet(); toast(`Removed ${g.title}`);
+    };
+    parts.push(rmPlace);
   }
   if (!g.recipeId && ms.length) {
     // Switch every date of this meal between home and eating out.
