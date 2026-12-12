@@ -1,0 +1,74 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#2f7d4f">
+  <title>Groceries</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon-192.png">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <!-- Shown while signed out -->
+  <section id="signin" class="screen" hidden>
+    <div class="signin-box">
+      <img src="icon-192.png" alt="" width="96" height="96">
+      <h1>Groceries</h1>
+      <button id="signin-btn" class="primary big">Sign in with Google</button>
+      <p id="signin-msg" class="muted"></p>
+    </div>
+  </section>
+
+  <!-- Main app -->
+  <section id="app" class="screen" hidden>
+    <header>
+      <h1 id="title">Shopping list</h1>
+      <button id="menu-btn" class="icon" aria-label="Menu">⋮</button>
+    </header>
+
+    <main>
+      <!-- LIST TAB -->
+      <div id="tab-list" class="tab">
+        <form id="add-form" class="add-row" autocomplete="off">
+          <input id="add-input" type="text" placeholder="Add an item…" enterkeyhint="done" list="item-suggestions">
+          <datalist id="item-suggestions"></datalist>
+          <button class="primary" type="submit">Add</button>
+        </form>
+        <ul id="list" class="rows"></ul>
+        <p id="list-empty" class="empty" hidden>Your list is empty. Add something above, or tap items in <b>Saved</b>.</p>
+      </div>
+
+      <!-- SAVED TAB -->
+      <div id="tab-saved" class="tab" hidden>
+        <input id="saved-search" type="search" placeholder="Search saved items…">
+        <p class="muted small">Tap an item to put it on the list.</p>
+        <ul id="saved" class="rows"></ul>
+        <p id="saved-empty" class="empty" hidden>Items you add to the list are saved here automatically.</p>
+      </div>
+
+      <!-- RECIPES TAB -->
+      <div id="tab-recipes" class="tab" hidden>
+        <button id="new-recipe-btn" class="primary wide">+ New recipe</button>
+        <ul id="recipes" class="rows"></ul>
+        <p id="recipes-empty" class="empty" hidden>No recipes yet.</p>
+      </div>
+    </main>
+
+    <nav>
+      <button data-tab="list" class="active"><span>🛒</span>List</button>
+      <button data-tab="saved"><span>⭐</span>Saved</button>
+      <button data-tab="recipes"><span>📖</span>Recipes</button>
+    </nav>
+  </section>
+
+  <!-- Pop-up sheet used for editing things -->
+  <div id="sheet-backdrop" hidden></div>
+  <div id="sheet" hidden></div>
+
+  <!-- Small message at the bottom with an optional Undo -->
+  <div id="toast" hidden><span id="toast-text"></span><button id="toast-btn"></button></div>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>
