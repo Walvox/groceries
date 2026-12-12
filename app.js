@@ -503,7 +503,7 @@ function mealGroups() {
     if (!groups.has(k)) groups.set(k, { key: k, title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
     const g = groups.get(k);
     g.count++;
-    if (m.date > g.last) g.last = m.date;
+    if (m.date >= g.last) { g.last = m.date; g.out = isOut(m); }
   }
   return [...groups.values()];
 }
@@ -514,9 +514,18 @@ async function addMissing(r) {
   toast(miss.length ? `Added ${miss.length} item${miss.length === 1 ? "" : "s"} for ${r.name}` : `You have everything for ${r.name}`);
 }
 $("meal-search").oninput = () => renderRecipes();
+let mealFilter = localStorage.getItem("mealFilter") || "all";
+function syncMealFilter() {
+  document.querySelectorAll("#meal-filter button").forEach((b) => b.classList.toggle("active", b.dataset.f === mealFilter));
+}
+document.querySelectorAll("#meal-filter button").forEach((b) => {
+  b.onclick = () => { mealFilter = b.dataset.f; localStorage.setItem("mealFilter", mealFilter); syncMealFilter(); renderRecipes(); };
+});
+syncMealFilter();
 function renderRecipes() {
   const q = key($("meal-search").value || "");
   const list = mealGroups().filter((g) => !q || key(g.title).includes(q))
+    .filter((g) => mealFilter === "all" || (mealFilter === "out") === !!g.out)
     .sort((a, b) => b.count - a.count || a.title.localeCompare(b.title));
   $("recipes").replaceChildren(...list.map((g) => {
     const r = g.recipeId ? recipeById(g.recipeId) : null;
@@ -530,7 +539,7 @@ function renderRecipes() {
       const need = missingFor(r).length;
       const listed = ings.filter((i) => stockOf(i.name) === "list").length;
       info = !ings.length ? "No ingredients" : need ? `Need ${need} of ${ings.length}` : listed ? "Rest is on the list" : "You have everything";
-    } else info = "No recipe";
+    } else info = g.out ? "🍴 Out / delivery" : "No recipe";
     b.append(el("small", "muted", `${picked} · ${info}`));
     b.onclick = () => (r ? viewRecipe(r) : planAgainSheet(g));
     li.append(b);
@@ -544,7 +553,9 @@ function renderRecipes() {
   }));
   const empty = $("recipes-empty");
   empty.hidden = list.length > 0;
-  empty.textContent = q ? `No meals match "${$("meal-search").value}".` : "No meals yet. Add a recipe, or plan a meal in the Plan tab.";
+  empty.textContent = q ? `No meals match "${$("meal-search").value}".`
+    : mealFilter === "out" ? "No out or delivery meals yet. In the Plan tab, add a meal and tap 🍴 Out / delivery."
+    : "No meals yet. Add a recipe, or plan a meal in the Plan tab.";
 }
 $("new-recipe-btn").onclick = () => editRecipe(null);
 
@@ -916,9 +927,12 @@ const mealsOn = (date) => plan.filter((m) => m.date === date)
   .sort((a, b) => (a.createdAt?.seconds ?? 9e9) - (b.createdAt?.seconds ?? 9e9));
 const recipeById = (id) => recipes.find((r) => r.id === id);
 const mealTitle = (m) => (m.recipeId ? recipeById(m.recipeId)?.name : null) || m.title || "Meal";
+// Eating out (restaurant or takeout): a typed meal with out: true. Shown with a 🍴.
+const isOut = (m) => !m.recipeId && !!m.out;
+const mealLabel = (m) => (isOut(m) ? "🍴 " : "") + mealTitle(m);
 
 function mealChip(m) {
-  const b = el("button", "meal" + (m.recipeId ? " meal-recipe" : ""), mealTitle(m));
+  const b = el("button", "meal" + (m.recipeId ? " meal-recipe" : ""), mealLabel(m));
   b.onclick = () => mealSheet(m);
   return b;
 }
@@ -944,7 +958,7 @@ function renderHistory() {
     if (!groups.has(k)) groups.set(k, { key: k, title: mealTitle(m), recipeId: m.recipeId || null, count: 0, last: "" });
     const g = groups.get(k);
     g.count++;
-    if (m.date > g.last) g.last = m.date;
+    if (m.date >= g.last) { g.last = m.date; g.out = isOut(m); }
   }
   const list = [...groups.values()].sort((a, b) => b.count - a.count || b.last.localeCompare(a.last))
     .filter((g) => !q || key(g.title).includes(q));
@@ -972,7 +986,7 @@ const mealsInGroup = (k) => plan.filter((m) => (m.recipeId ? "r:" + m.recipeId :
 function planAgainSheet(g) {
   const date = input(todayYmd(), "date");
   const go = el("button", "primary wide", "Add to plan");
-  go.onclick = () => { if (date.value) saveMeal(date.value, g.recipeId ? { recipeId: g.recipeId, title: g.title } : { title: g.title }); };
+  go.onclick = () => { if (date.value) saveMeal(date.value, g.recipeId ? { recipeId: g.recipeId, title: g.title } : g.out ? { title: g.title, out: true } : { title: g.title }); };
   const parts = [el("h2", "", g.title), label("Which day?", date), go];
   const r = g.recipeId ? recipeById(g.recipeId) : null;
   if (r) { const open = el("button", "wide", "Open recipe"); open.onclick = () => viewRecipe(r); parts.push(open); }
@@ -995,6 +1009,16 @@ function planAgainSheet(g) {
     };
     li.append(x);
     ul.append(li);
+  }
+  if (!g.recipeId && ms.length) {
+    // Switch every date of this meal between home and eating out.
+    const flip = el("button", "wide", g.out ? "🏠 Mark as a home meal" : "🍴 Mark as out / delivery");
+    flip.onclick = async () => {
+      await Promise.all(ms.map((m) => updateDoc(doc(db, "plan", m.id), { out: !g.out })));
+      toast(`${g.title}: ${g.out ? "home meal" : "out / delivery"}`);
+      planAgainSheet({ ...g, out: !g.out });
+    };
+    parts.push(flip);
   }
   parts.push(el("h3", "", `Planned ${ms.length} time${ms.length === 1 ? "" : "s"}`), ul);
   if (ms.length > 1) {
@@ -1050,7 +1074,7 @@ function renderPlan() {
       head.append(el("span", "week-dow", k === todayYmd() ? "Today" : fmt(d, { weekday: "short" })), el("span", "week-num", String(d.getDate())));
       cell.append(head);
       const meals = mealsOn(k);
-      for (const m of meals) cell.append(el("span", "week-meal" + (m.recipeId ? " is-recipe" : ""), mealTitle(m)));
+      for (const m of meals) cell.append(el("span", "week-meal" + (m.recipeId ? " is-recipe" : ""), mealLabel(m)));
       if (!past) cell.append(el("span", "week-add", "+"));
       cell.setAttribute("aria-label", `${fmt(d, { weekday: "long", month: "long", day: "numeric" })}, ${meals.length} meal${meals.length === 1 ? "" : "s"}`);
       cell.onclick = () => (meals.length || past ? daySheet(k) : addMealSheet(k));
@@ -1070,7 +1094,7 @@ function renderPlan() {
       const cell = el("button", "month-cell" + (d.getMonth() !== first.getMonth() ? " other" : "") + (key === todayYmd() ? " today" : "") + (key < todayYmd() ? " past" : ""));
       const meals = mealsOn(key);
       cell.append(el("span", "month-num", String(d.getDate())));
-      for (const m of meals.slice(0, 2)) cell.append(el("span", "month-meal", mealTitle(m)));
+      for (const m of meals.slice(0, 2)) cell.append(el("span", "month-meal", mealLabel(m)));
       if (meals.length > 2) cell.append(el("span", "month-more", `+${meals.length - 2} more`));
       cell.setAttribute("aria-label", `${fmt(d, { weekday: "long", month: "long", day: "numeric" })}, ${meals.length} meal${meals.length === 1 ? "" : "s"}`);
       cell.onclick = () => daySheet(key);
@@ -1099,13 +1123,20 @@ function addMealSheet(date) {
   const d = fromYmd(date);
   const search = input("", "search"); search.placeholder = "Search recipes…";
   const ul = el("ul", "rows");
-  const typed = input(""); typed.placeholder = "e.g. Leftovers, Pizza night"; typed.autocapitalize = "words";
-  const addTyped = el("button", "wide", "Add this meal");
+  const typed = input(""); typed.placeholder = "e.g. Leftovers, Chipotle, Pizza"; typed.autocapitalize = "words";
+  const addTyped = el("button", "wide", "🏠 Home meal");
+  const addOut = el("button", "wide", "🍴 Out / delivery");
   // Meals you've typed before, most recent first, for quick re-use.
-  const past = [...new Set(plan.filter((m) => !m.recipeId && m.title)
-    .sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0)).map((m) => m.title))].slice(0, 8);
+  const seen = new Map(); // title -> most recent entry
+  for (const m of plan.filter((m) => !m.recipeId && m.title).sort((a, b) => (b.createdAt?.seconds ?? 0) - (a.createdAt?.seconds ?? 0)))
+    if (!seen.has(m.title)) seen.set(m.title, m);
+  const past = [...seen.values()].slice(0, 10);
   const chips = el("div", "chips");
-  for (const t of past) { const c = el("button", "chip", t); c.onclick = () => saveMeal(date, { title: t }); chips.append(c); }
+  for (const m of past) {
+    const c = el("button", "chip", mealLabel(m));
+    c.onclick = () => saveMeal(date, m.out ? { title: m.title, out: true } : { title: m.title });
+    chips.append(c);
+  }
 
   // Recipes, the ones you plan most often first.
   const usage = (r) => plan.filter((m) => m.recipeId === r.id).length;
@@ -1127,10 +1158,12 @@ function addMealSheet(date) {
   search.oninput = draw;
   draw();
   addTyped.onclick = () => { const t = cap(clean(typed.value)); if (t) saveMeal(date, { title: t }); };
+  addOut.onclick = () => { const t = cap(clean(typed.value)); if (t) saveMeal(date, { title: t, out: true }); };
+  const typedBtns = el("div", "photo-btns"); typedBtns.append(addTyped, addOut);
   openSheet([
     el("h2", "", "Add a meal · " + d.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })),
     el("h3", "", "From your recipes"), search, ul,
-    el("h3", "", "Or type a meal"), ...(past.length ? [chips] : []), typed, addTyped,
+    el("h3", "", "Or type a meal or restaurant"), ...(past.length ? [chips] : []), typed, typedBtns,
   ]);
 }
 
@@ -1148,7 +1181,7 @@ function mealSheet(m) {
   move.onclick = async () => { if (date.value) { await updateDoc(doc(db, "plan", m.id), { date: date.value }); closeSheet(); } };
   const rm = el("button", "danger wide", "Remove from plan");
   rm.onclick = async () => { await deleteDoc(doc(db, "plan", m.id)); closeSheet(); toast(`Removed ${mealTitle(m)}`); };
-  const parts = [el("h2", "", mealTitle(m)),
+  const parts = [el("h2", "", mealLabel(m)),
     el("p", "muted small", fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long", month: "long", day: "numeric" }))];
   if (r) { const open = el("button", "primary wide", "Open recipe"); open.onclick = () => viewRecipe(r); parts.push(open); }
   parts.push(label("Date", date), move, rm);
@@ -1332,10 +1365,10 @@ const tsDate = (t) => (t?.seconds ? ymd(new Date(t.seconds * 1000)) : "");
 const stamp = () => todayYmd();
 
 function exportMeals() {
-  const rows = [["Date", "Day", "Meal", "From recipe", "Ingredients"]];
+  const rows = [["Date", "Day", "Meal", "Out / delivery", "From recipe", "Ingredients"]];
   for (const m of [...plan].sort((a, b) => a.date.localeCompare(b.date))) {
     const r = m.recipeId ? recipeById(m.recipeId) : null;
-    rows.push([m.date, fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long" }), mealTitle(m), r ? "Yes" : "No",
+    rows.push([m.date, fromYmd(m.date).toLocaleDateString(undefined, { weekday: "long" }), mealTitle(m), isOut(m) ? "Yes" : "No", r ? "Yes" : "No",
       r ? (r.ingredients || []).map((i) => (i.note ? `${i.name} (${i.note})` : i.name)).join("; ") : ""]);
   }
   download(`meal-history-${stamp()}.csv`, toCsv(rows), "text/csv");

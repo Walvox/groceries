@@ -64,6 +64,11 @@
       <!-- MEALS TAB (id kept as "recipes") -->
       <div id="tab-recipes" class="tab" hidden>
         <input id="meal-search" type="search" placeholder="Search meals…" aria-label="Search meals">
+        <div id="meal-filter" class="toggle" style="margin-top:8px">
+          <button data-f="all">All</button>
+          <button data-f="home">Home</button>
+          <button data-f="out">Out / delivery</button>
+        </div>
         <p class="muted small">Most picked first. Tap <b>+ List</b> to add what you're missing.</p>
         <ul id="recipes" class="rows"></ul>
         <p id="recipes-empty" class="empty" hidden>No meals yet.</p>
