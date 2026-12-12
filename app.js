@@ -353,8 +353,7 @@ function renderSaved() {
     const li = el("li", "row" + (item.onList ? " onlist" : ""));
     const main = el("button", "name");
     main.append(el("span", "", cap(item.name)));
-    const timesNote = savedSort === "most" && added(item) ? ` · added ${added(item)}×` : "";
-    main.append(el("small", "muted", (item.onList ? "On the list" : lastBoughtText(item)) + timesNote));
+    main.append(el("small", "muted", item.onList ? "On the list" : lastBoughtText(item)));
     main.onclick = () => {
       if (item.onList) { toast(`${item.name} is already on the list`); return; }
       addToList(item.name, 1);
