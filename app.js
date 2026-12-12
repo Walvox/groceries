@@ -57,7 +57,7 @@ function listen() {
   };
   unsubs.push(onSnapshot(collection(db, "items"), (snap) => {
     items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
-    renderList(); renderSaved(); renderSuggestions();
+    renderList(); renderSaved(); renderSuggest();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "recipes"), (snap) => {
     recipes = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
@@ -101,8 +101,70 @@ $("add-form").onsubmit = (e) => {
   e.preventDefault();
   const v = $("add-input").value;
   $("add-input").value = "";
-  addToList(v);
+  renderSuggest();
+  // Several items at once: "milk, eggs, bread". Quantities: "2 milk" or "milk x2".
+  for (const part of v.split(/[,\n]/)) {
+    const { name, qty } = parseQty(part);
+    if (name) addToList(name, qty);
+  }
 };
+
+function parseQty(text) {
+  let t = clean(text), qty = 1, m;
+  if ((m = t.match(/^(\d{1,2})\s+(.+)$/))) { qty = +m[1]; t = m[2]; }
+  else if ((m = t.match(/^(.+?)\s*[x×]\s*(\d{1,2})$/i))) { t = m[1]; qty = +m[2]; }
+  return { name: t, qty: Math.max(1, qty) };
+}
+
+// ---------- Suggestions while typing ----------
+// Your saved items come first (most often bought first), then common groceries.
+const COMMON = ("Apples,Avocados,Bacon,Bagels,Baking powder,Baking soda,Bananas,Basil,Beans,Beef broth,Bell peppers," +
+  "Berries,Black beans,Blueberries,Bread,Broccoli,Brown sugar,Butter,Buns,Cabbage,Canned tomatoes,Carrots,Cauliflower," +
+  "Celery,Cereal,Cheddar cheese,Cheese,Chicken breast,Chicken broth,Chicken thighs,Chips,Chocolate,Cilantro,Cinnamon," +
+  "Coffee,Coffee creamer,Cookies,Corn,Cottage cheese,Crackers,Cream cheese,Cucumbers,Deli meat,Dish soap,Eggs,Flour," +
+  "Frozen pizza,Frozen vegetables,Garlic,Ginger,Grapes,Greek yogurt,Green beans,Ground beef,Ground turkey,Ham,Heavy cream," +
+  "Honey,Hot dogs,Hot sauce,Hummus,Ice cream,Jam,Jelly,Juice,Ketchup,Laundry detergent,Lemons,Lettuce,Limes,Maple syrup," +
+  "Mayonnaise,Milk,Mozzarella,Mushrooms,Mustard,Oatmeal,Oats,Olive oil,Olives,Onions,Orange juice,Oranges,Paper towels," +
+  "Parmesan,Pasta,Pasta sauce,Peanut butter,Pears,Peas,Pepper,Pickles,Pineapple,Pork chops,Potatoes,Pretzels,Rice," +
+  "Romaine,Salad dressing,Salmon,Salsa,Salt,Sandwich bags,Sausage,Shampoo,Shrimp,Sour cream,Soy sauce,Spaghetti,Spinach," +
+  "Sparkling water,Steak,Strawberries,Sugar,Sweet potatoes,Tea,Tissues,Toilet paper,Tomatoes,Toothpaste,Tortilla chips," +
+  "Tortillas,Trash bags,Tuna,Turkey,Vanilla,Vegetable oil,Vinegar,Water,Watermelon,Whipped cream,Yogurt,Zucchini").split(",");
+
+$("add-input").oninput = () => renderSuggest();
+
+function renderSuggest() {
+  const q = key($("add-input").value);
+  const box = $("suggest");
+  if (!q) { box.hidden = true; box.replaceChildren(); return; }
+  const score = (name) => {
+    const k = key(name);
+    if (k.startsWith(q)) return 0;
+    if (k.split(" ").some((w) => w.startsWith(q))) return 1;
+    if (k.includes(q)) return 2;
+    return -1;
+  };
+  const seen = new Set(items.map((i) => i.key));
+  const saved = items.filter((i) => !i.onList && score(i.name) >= 0)
+    .sort((a, b) => score(a.name) - score(b.name) || (b.timesBought || 0) - (a.timesBought || 0))
+    .map((i) => i.name);
+  const common = COMMON.filter((n) => !seen.has(key(n)) && score(n) >= 0)
+    .sort((a, b) => score(a) - score(b));
+  const picks = [...saved, ...common].slice(0, 6);
+  box.replaceChildren(...picks.map((name) => {
+    const b = el("button", "chip", name);
+    b.type = "button";
+    // Keep the keyboard open when tapping a suggestion.
+    b.onpointerdown = (e) => e.preventDefault();
+    b.onclick = () => {
+      $("add-input").value = "";
+      renderSuggest();
+      addToList(name);
+      toast(`Added ${name}`);
+    };
+    return b;
+  }));
+  box.hidden = picks.length === 0;
+}
 
 function setQty(item, qty) {
   if (qty < 1) qty = 1;
@@ -171,10 +233,6 @@ function lastBoughtText(item) {
   return `Bought ${days} days ago`;
 }
 
-function renderSuggestions() {
-  $("item-suggestions").replaceChildren(
-    ...items.filter((i) => !i.onList).map((i) => { const o = el("option"); o.value = i.name; return o; }));
-}
 
 // ---------- Edit item sheet ----------
 function editItemSheet(item) {

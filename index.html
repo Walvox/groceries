@@ -31,10 +31,10 @@
       <!-- LIST TAB -->
       <div id="tab-list" class="tab">
         <form id="add-form" class="add-row" autocomplete="off">
-          <input id="add-input" type="text" placeholder="Add an item…" enterkeyhint="done" list="item-suggestions">
-          <datalist id="item-suggestions"></datalist>
+          <input id="add-input" type="text" placeholder="Add an item…" enterkeyhint="done" autocapitalize="sentences">
           <button class="primary" type="submit">Add</button>
         </form>
+        <div id="suggest" class="chips" hidden></div>
         <ul id="list" class="rows"></ul>
         <p id="list-empty" class="empty" hidden>Your list is empty. Add something above, or tap items in <b>Saved</b>.</p>
       </div>
