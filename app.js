@@ -409,4 +409,14 @@ function toast(text, btnText, onBtn) {
 }
 
 // Lets the app open offline and be installed on the home screen.
-if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js");
+if ("serviceWorker" in navigator) {
+  navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).then((reg) => {
+    // Check for a newer version whenever the app comes back to the screen.
+    document.addEventListener("visibilitychange", () => { if (!document.hidden) reg.update(); });
+  });
+  // When a new version takes over, reload once so you see it.
+  let reloaded = false;
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!reloaded && navigator.serviceWorker.controller) { reloaded = true; location.reload(); }
+  });
+}
