@@ -78,8 +78,8 @@ document.querySelectorAll("nav button").forEach((b) => {
 
 // ---------- Item helpers ----------
 const clean = (s) => s.trim().replace(/\s+/g, " ");
-// First letter always a capital: "milk" shows as "Milk".
-const cap = (s) => (s ? s.charAt(0).toLocaleUpperCase() + s.slice(1) : s);
+// Every word starts with a capital: "ground beef" shows as "Ground Beef".
+const cap = (s) => (s ? s.replace(/(^|[\s\-\/(])(\p{Ll})/gu, (m, sep, ch) => sep + ch.toLocaleUpperCase()) : s);
 const key = (s) => clean(s).toLowerCase();
 const findItem = (name) => items.find((i) => i.key === key(name));
 
@@ -131,7 +131,7 @@ $("write-btn").onclick = () => {
     for (let i = 0; i < n; i++) {
       const line = input("");
       line.className = "writeline";
-      line.autocapitalize = "sentences";
+      line.autocapitalize = "words";
       line.setAttribute("aria-label", "Item");
       lines.append(line);
     }
