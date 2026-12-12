@@ -6,6 +6,7 @@
   --text: #1d1d1b;
   --muted: #6b6b66;
   --line: #e3e3de;
+  --field-border: #80807b; /* 3:1+ against white, for form fields (WCAG 1.4.11) */
   --danger: #b3261e;
 }
 @media (prefers-color-scheme: dark) {
@@ -17,6 +18,7 @@
     --text: #eeeeea;
     --muted: #a0a09a;
     --line: #2e2e2c;
+    --field-border: #7c7c76;
     --danger: #f2827a;
   }
 }
@@ -31,8 +33,9 @@ body {
 button { font: inherit; color: inherit; background: none; border: 0; cursor: pointer; }
 input, textarea, select {
   font: inherit; color: var(--text); background: var(--card);
-  border: 1px solid var(--line); border-radius: 10px; padding: 12px; width: 100%;
+  border: 1px solid var(--field-border); border-radius: 10px; padding: 12px; width: 100%;
 }
+::placeholder { color: var(--muted); opacity: 1; }
 input:focus, textarea:focus { outline: 2px solid var(--green); border-color: transparent; }
 .muted { color: var(--muted); }
 .small { font-size: 14px; }
@@ -83,7 +86,8 @@ nav button.active { color: #fff; background: var(--green); font-weight: 700; }
   margin-bottom: 8px; min-height: 56px; padding: 0 6px; transition: opacity .18s;
 }
 .row.done { opacity: .3; }
-.row.onlist { opacity: .55; }
+.row.onlist { background: var(--bg); }
+.row.onlist .name span { color: var(--muted); }
 .row .name { flex: 1; text-align: left; padding: 12px 8px; display: flex; flex-direction: column; min-width: 0; }
 .row .name span { overflow-wrap: anywhere; }
 .row .name small { font-size: 13px; }
