@@ -1,7 +1,7 @@
 // Saves the app's own files on the phone so it opens without signal.
 // It always checks the internet first (skipping the browser's 10-minute
 // cache), so updates show up right away.
-const CACHE = "groceries-v42";
+const CACHE = "groceries-v43";
 const FILES = ["./", "index.html", "app.js", "style.css", "config.js", "manifest.webmanifest", "icon-192.png"];
 
 self.addEventListener("install", (e) => {

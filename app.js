@@ -99,11 +99,21 @@ document.querySelectorAll("nav button").forEach((b) => {
 });
 
 // ---------- Back gesture ----------
-// Back closes an open pop-up first, then returns to the List, then leaves the app.
-history.replaceState({ tab: "list" }, "");
+// Back closes an open pop-up first, then returns to the List, then stays on the List.
+// A hidden "floor" entry sits under the List. Backing onto it puts the List
+// back on top, so the gesture never leaves the page (which can show a black
+// screen on Android). Leave the app with the Home gesture instead.
+history.replaceState({ tab: "list", floor: true }, "");
+history.pushState({ tab: "list" }, "");
 let ignoreNextPop = false;
-window.addEventListener("popstate", () => {
+window.addEventListener("popstate", (e) => {
   if (ignoreNextPop) { ignoreNextPop = false; return; }
+  if (e.state?.floor) {
+    history.pushState({ tab: "list" }, "");
+    if (!$("sheet").hidden) hideSheet();
+    if (currentTab !== "list") showTab("list");
+    return;
+  }
   if (!$("sheet").hidden) { hideSheet(); return; }
   if (currentTab !== "list") showTab("list");
 });
