@@ -58,7 +58,9 @@ function listen() {
     } else toast("Sync problem: " + e.code);
   };
   unsubs.push(onSnapshot(collection(db, "items"), (snap) => {
-    items = snap.docs.map((d) => ({ id: d.id, ...d.data() }));
+    // "estimate" fills in just-saved times right away (instead of blank until
+    // the server confirms), so a tap like "Have it?" shows up at once.
+    items = snap.docs.map((d) => ({ id: d.id, ...d.data({ serverTimestamps: "estimate" }) }));
     renderList(); renderSaved(); renderSuggest(); renderRecipes(); renderPlan();
   }, onErr));
   unsubs.push(onSnapshot(collection(db, "recipes"), (snap) => {
@@ -820,7 +822,13 @@ function viewRecipe(r) {
         // Tap to say you have it (or that you're out).
         const b = el("button", "badge " + (st === "have" ? "badge-have" : "badge-need"), st === "have" ? "✓ Have it" : "Have it?");
         b.setAttribute("aria-pressed", String(st === "have"));
-        b.onclick = async (e) => { e.preventDefault(); await setHave(ing.name, st !== "have"); render(); };
+        b.onclick = async (e) => {
+          e.preventDefault();
+          b.disabled = true;
+          try { await setHave(ing.name, st !== "have"); }
+          catch (err) { toast("Couldn't save: " + (err.code || err.message)); }
+          render();
+        };
         li.append(b);
       }
       ul.append(li);
