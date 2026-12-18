@@ -744,10 +744,10 @@ async function readRecipePhotos(ingFiles, stepFiles, step = () => {}) {
     "For each ingredient, 'name' is what you'd write on a grocery list: short, capitalized, no amounts " +
     "(for example 'Flour', 'Chicken breast', 'Garlic'). Put the amount and any prep in 'note' " +
     "(for example '2 cups', '1 lb, diced'). Leave out water. If there's no title, make a short one. " +
-    "If the photo also shows the steps, put them in 'steps' as numbered lines.";
+    "If the photo also shows the steps, put them in 'steps', one step per line, without numbers or bullets.";
   const stepPrompt =
-    "This photo shows the directions of a recipe (it may be one of several pages). Put the method in 'steps' as numbered lines, " +
-    "in order. Return an empty ingredients list unless ingredients are clearly listed. Give the recipe's name if shown, otherwise a short one.";
+    "This photo shows the directions of a recipe (it may be one of several pages). Put the method in 'steps', one step per line in order, " +
+    "without numbers or bullets. Return an empty ingredients list unless ingredients are clearly listed. Give the recipe's name if shown, otherwise a short one.";
   const [ing, st] = await Promise.all([
     ingImgs.length ? ask(ingPrompt, ingImgs) : null,
     stepImgs.length ? ask(stepPrompt, stepImgs) : null,
@@ -851,7 +851,8 @@ function viewRecipe(r) {
     const skipped = chosen.length - added;
     toast(`Added ${added} item${added === 1 ? "" : "s"}` + (skipped ? ` (${skipped} already on the list)` : ""));
   };
-  const steps = el("div", "steps", r.steps || "");
+  const steps = el("ul", "steps");
+  for (const line of stepLines(r.steps)) steps.append(el("li", "", line));
   const edit = el("button", "wide", "Edit recipe");
   edit.onclick = () => editRecipe(r);
   const g = mealGroups().find((x) => x.key === "r:" + r.id) || { key: "r:" + r.id, title: r.name, recipeId: r.id, count: 0, last: "" };
@@ -866,6 +867,20 @@ function viewRecipe(r) {
   ]);
 }
 
+// Recipe steps are saved as text, one step per line. Older recipes may have
+// numbered lines ("1. Boil water"), bullets, or all steps run together on one
+// line, so this splits them into clean steps and drops the old numbers. The
+// recipe view then shows them as a bulleted list.
+function stepLines(text) {
+  let lines = String(text || "").split(/\n+/);
+  // One long line like "1. Boil water. 2. Add pasta." -> split at each number.
+  if (lines.filter((l) => l.trim()).length === 1 && /(^|\s)(step\s*)?\d+[.):]\s/i.test(lines[0]))
+    lines = lines[0].split(/(?<!step)\s+(?=(?:step\s*)?\d+[.):]\s)/i);
+  return lines
+    .map((l) => l.replace(/^\s*(?:step\s*\d+\s*[:.)-]?|\d+\s*[.):-]|[-*•·–]+)\s*/i, "").trim())
+    .filter(Boolean);
+}
+
 // r = saved recipe being edited; draft = a new recipe filled in for you (e.g. from a photo).
 function editRecipe(r, draft) {
   const src = r || draft;
@@ -873,14 +888,14 @@ function editRecipe(r, draft) {
   const ings = el("textarea"); ings.rows = 8;
   ings.value = (src?.ingredients || []).map((i) => (i.note ? `${i.name} - ${i.note}` : i.name)).join("\n");
   ings.placeholder = "One per line, e.g.\nChicken breast - 2 lbs\nRice\nOnion - 1 large";
-  const steps = el("textarea"); steps.rows = 8; steps.value = src?.steps || "";
-  steps.placeholder = "How to make it (optional)";
+  const steps = el("textarea"); steps.rows = 8; steps.value = stepLines(src?.steps).join("\n");
+  steps.placeholder = "One step per line (optional), e.g.\nBrown the chicken\nAdd the rice and broth";
   const save = el("button", "primary wide", "Save recipe");
   save.onclick = async () => {
     const data = {
       name: clean(name.value) || "Untitled recipe",
       ingredients: ings.value.split("\n").map(parseIngredient).filter(Boolean),
-      steps: steps.value.trim(),
+      steps: stepLines(steps.value).join("\n"),
     };
     if (r) { await updateDoc(doc(db, "recipes", r.id), data); closeSheet(); }
     else {
